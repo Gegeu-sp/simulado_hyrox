@@ -63,7 +63,12 @@ A aba **Analytics & Gráficos (7)** implementa um motor vetorial interativo em *
 
 Todas as atualizações estruturais e evolutivas do projeto são registradas abaixo:
 
-- **v2.0.0 (Atual) — Salvamento Orgânico Automático & Sincronização em Tempo Real Web ↔ Mobile (`011-organic-cloud-sync-web-mobile`)**:
+- **v2.1.0 (Atual) — Interface Moderna de Login, Cadastro e Recuperação de Senha por E-mail (`012-email-auth-login-signup`)**:
+  - **Autenticação Oficial por E-mail (`Firebase Authentication` + Fallback Offline SHA-256)**: Telas responsivas de **Login**, **Cadastro** e **Esqueci minha senha** em React 18 + Tailwind CSS com alternância entre **Tema Escuro (*Pro Dark*)** e **Tema Claro (*Clean Light*)**;
+  - **Tela de Login Completa**: E-mail (`type="email"`, `autoComplete="email"`), Senha (`type="password"` com mostrar/ocultar), checkbox **"Lembrar de mim"** (`localStorage` vs. `sessionStorage`), link **"Esqueci minha senha"** (envio real de e-mail de redefinição), botão **"Entrar"** com estado *loading* e feedback seguro anti-enumeração;
+  - **Tela de Cadastro Completa**: Nome completo, E-mail (com validação de duplicidade `EMAIL_EXISTS`), Senha com **medidor visual de força em 4 barras + checklist em tempo real**, Confirmação de senha, modal e aceite dos **Termos de Uso & Política de Privacidade (LGPD)** e botão **"Criar conta"** com estado *loading*;
+  - **Sincronização Pessoal por Conta**: Ao entrar com o mesmo e-mail na Web e no Celular, o `syncCode` exclusivo da conta (`acct-<uid>`) hidrata automaticamente todos os treinos e fichas do usuário no Cloud Firestore.
+- **v2.0.0 — Salvamento Orgânico Automático & Sincronização em Tempo Real Web ↔ Mobile (`011-organic-cloud-sync-web-mobile`)**:
   - **Auto-Save Orgânico na Nuvem (`Cloud Firestore` + `keepalive: true`)**: Toda confirmação de treino, velocidade/zona de corrida, 1RM, peso, pace GRP ou alteração no Banco de Dados de Alunos sobe automaticamente para a nuvem em `< 1s` sem necessidade de cliques manuais;
   - **Hidratação Automática *Pull-Before-Push* no Celular & PC**: Ao abrir o aplicativo em qualquer navegador ou smartphone, o sistema busca primeiro os resultados mais recentes na nuvem antes de liberar gravações automáticas, garantindo que um celular recém-aberto exiba imediatamente os dados reais salvos em outro lugar sem jamais sobrescrevê-los;
   - **Mesclagem Inteligente por Atleta & Atualização ao Vivo em Segundo Plano**: Unifica resultados do mesmo atleta por `id`/nome normalizado, preserva todos os dias confirmados (`confirmedAt`) e sincroniza automaticamente ao desbloquear a tela (`visibilitychange`, `focus`, `online`) e a cada `18s`;
