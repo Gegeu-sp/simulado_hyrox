@@ -2077,6 +2077,17 @@ function App() {
 
   // Banco de Dados de Alunos & Atletas + Histórico Comparativo Longitudinal (Feature 006)
   const [activeAthleteId, setActiveAthleteId] = useState(() => {
+    try {
+      if (typeof window !== 'undefined' && window.location && window.location.search) {
+        const params = new URLSearchParams(window.location.search);
+        const urlAth = params.get('athlete');
+        if (urlAth && urlAth.trim()) {
+          const cleanAth = urlAth.trim().slice(0, 80);
+          safeSetItem('hyrox_active_athlete_id', cleanAth);
+          return cleanAth;
+        }
+      }
+    } catch (_e) {}
     return safeGetItem('hyrox_active_athlete_id', 'atleta-principal') || 'atleta-principal';
   });
 
@@ -2183,9 +2194,22 @@ function App() {
   const [wakeLockActive, setWakeLockActive] = useState(false);
   const wakeLockRef = useRef(null);
 
-  // Estados de Sincronização Web ↔ Mobile (Firebase Firestore REST & Backup JSON - US3 - T011/T012)
+  // Estados de Sincronização Orgânica Web ↔ Mobile (Firebase Firestore REST & Backup JSON - Feature 011)
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [syncCode, setSyncCode] = useState(() => {
+    try {
+      if (typeof window !== 'undefined' && window.location && window.location.search) {
+        const params = new URLSearchParams(window.location.search);
+        const urlSync = params.get('sync');
+        if (urlSync && urlSync.trim().length >= 3) {
+          const clean = urlSync.trim().replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 40);
+          if (clean.length >= 3) {
+            safeSetItem('hyrox_sync_code', clean);
+            return clean;
+          }
+        }
+      }
+    } catch (_e) {}
     return safeGetItem('hyrox_sync_code', 'hyrox-atleta-26d') || 'hyrox-atleta-26d';
   });
   const [firebaseProjectId, setFirebaseProjectId] = useState(() => {
@@ -2197,6 +2221,14 @@ function App() {
     return safeGetItem('hyrox_last_synced_at', '') || '';
   });
   const fileInputRef = useRef(null);
+  const cloudHydratedRef = useRef(false);
+  const isApplyingRemoteRef = useRef(false);
+  const isPushingRef = useRef(false);
+  const initialSignatureRef = useRef(null);
+  const autoPushTimerRef = useRef(null);
+  const lastAppliedCloudTsRef = useRef(safeGetItem('hyrox_last_synced_at', '') || '');
+  const localMutationTsRef = useRef(safeGetItem('hyrox_local_updated_at', '') || '');
+  const latestBuildSnapshotRef = useRef(null);
 
   useEffect(() => {
     safeSetItem('hyrox_selected_day', selectedDayNum.toString());
@@ -2509,100 +2541,333 @@ function App() {
     return cleaned.length >= 3 ? cleaned : 'hyrox-atleta-26d';
   };
 
-  const buildAthleteSyncSnapshot = (overrideCode) => {
+  const normalizeAthleteKeyName = (name) => {
+    return String(name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  };
+
+  const buildAthleteSyncSnapshot = (overrideCode, customStamp) => {
     const cleanCode = sanitizeSyncCode(overrideCode || syncCode);
-    const safePace = (typeof goalPace === 'string' && goalPace.length >= 4 && goalPace.length <= 8)
+    const safePace = (typeof goalPace === 'string' && goalPace.length >= 4 && goalPace.length <= 8 && goalPace.includes(':'))
       ? goalPace
       : '04:45';
+    const stamp = customStamp || new Date().toISOString();
+    const safeDiv = ['WOMEN_OPEN', 'MEN_OPEN', 'WOMEN_PRO', 'MEN_PRO'].includes(divisionKey) ? divisionKey : 'MEN_OPEN';
+    const safeWeight = Math.min(200, Math.max(35, parseFloat(athleteWeight) || 75));
+    const safeZones = runningZonesKmh || buildDefaultRunningZonesKmh(safePace);
+    const safeCompleted = completedDays || {};
+    const safeLogs = dayLogs || {};
+    const safeRMs = oneRMs || {};
+    const safePcts = customPcts || {};
+    const safeRox = Math.min(60, Math.max(12, parseInt(roxzoneTargetSec, 10) || 22));
+    const safeFrac = ['SAFE_80_20', 'BALANCED_PARETO', 'ELITE_DENSITY'].includes(fractionationProfile)
+      ? fractionationProfile
+      : 'BALANCED_PARETO';
+    const currentAthId = activeAthleteId || 'atleta-principal';
+
+    // Garante atomicidade: o registro ativo dentro de athletesDatabase reflete 100% o estado atual no momento exato do envio
+    const rawDb = Array.isArray(athletesDatabase) ? athletesDatabase : [];
+    const activeIdx = rawDb.findIndex((item) => item && item.id === currentAthId);
+    let syncedDb = rawDb.map((item, idx) => {
+      if (!item || typeof item !== 'object') return null;
+      if (idx === activeIdx && item.recordType !== 'SNAPSHOT') {
+        return {
+          ...item,
+          updatedAt: stamp,
+          divisionKey: safeDiv,
+          athleteWeight: safeWeight,
+          goalPace: safePace,
+          runningZonesKmh: safeZones,
+          completedDays: safeCompleted,
+          dayLogs: safeLogs,
+          oneRMs: safeRMs,
+          customPcts: safePcts,
+          roxzoneTargetSec: safeRox,
+          fractionationProfile: safeFrac
+        };
+      }
+      return item;
+    }).filter(Boolean);
+
+    if (activeIdx === -1) {
+      syncedDb = [
+        {
+          id: currentAthId,
+          name: 'Atleta Principal (Meu Perfil)',
+          roleOrCategory: 'Atleta Titular • Ciclo 26 Dias',
+          coachNotes: '',
+          recordType: 'ATHLETE',
+          createdAt: stamp,
+          updatedAt: stamp,
+          divisionKey: safeDiv,
+          athleteWeight: safeWeight,
+          goalPace: safePace,
+          runningZonesKmh: safeZones,
+          completedDays: safeCompleted,
+          dayLogs: safeLogs,
+          oneRMs: safeRMs,
+          customPcts: safePcts,
+          roxzoneTargetSec: safeRox,
+          fractionationProfile: safeFrac
+        },
+        ...syncedDb
+      ];
+    }
+
     return {
       schemaVersion: 1,
       syncCode: cleanCode,
-      updatedAt: new Date().toISOString(),
+      updatedAt: stamp,
       selectedDayNum: Math.min(26, Math.max(1, parseInt(selectedDayNum, 10) || 1)),
-      divisionKey: ['WOMEN_OPEN', 'MEN_OPEN', 'WOMEN_PRO', 'MEN_PRO'].includes(divisionKey) ? divisionKey : 'MEN_OPEN',
-      athleteWeight: Math.min(200, Math.max(35, parseFloat(athleteWeight) || 75)),
+      divisionKey: safeDiv,
+      athleteWeight: safeWeight,
       goalPace: safePace,
-      runningZonesKmh: runningZonesKmh || buildDefaultRunningZonesKmh(safePace),
+      runningZonesKmh: safeZones,
       analyticsScope: ['CONFIRMED_ONLY', 'ALL_WITH_PLANNED'].includes(analyticsScope) ? analyticsScope : 'ALL_WITH_PLANNED',
-      completedDays: completedDays || {},
-      dayLogs: dayLogs || {},
-      oneRMs: oneRMs || {},
-      customPcts: customPcts || {},
-      roxzoneTargetSec: Math.min(60, Math.max(12, parseInt(roxzoneTargetSec, 10) || 22)),
-      fractionationProfile: ['SAFE_80_20', 'BALANCED_PARETO', 'ELITE_DENSITY'].includes(fractionationProfile)
-        ? fractionationProfile
-        : 'BALANCED_PARETO',
-      activeAthleteId: activeAthleteId || 'atleta-principal',
-      athletesDatabase: Array.isArray(athletesDatabase) ? athletesDatabase : [],
+      completedDays: safeCompleted,
+      dayLogs: safeLogs,
+      oneRMs: safeRMs,
+      customPcts: safePcts,
+      roxzoneTargetSec: safeRox,
+      fractionationProfile: safeFrac,
+      activeAthleteId: currentAthId,
+      athletesDatabase: syncedDb.slice(0, 50),
       deviceLabel: (typeof navigator !== 'undefined' && navigator.userAgent ? navigator.userAgent : 'HYROX PWA').slice(0, 75)
     };
+  };
+
+  latestBuildSnapshotRef.current = buildAthleteSyncSnapshot;
+
+  // Mescla de forma inteligente e não-destrutiva os dados da Nuvem e do Aparelho Local (por atleta e por dia confirmado)
+  const mergeCloudAndLocalSnapshots = (cloudSnap, localSnap, hadPriorCloudSync) => {
+    if (!cloudSnap || Number(cloudSnap.schemaVersion) !== 1) {
+      return { merged: localSnap, shouldPushMerged: true };
+    }
+    const cloudTs = Date.parse(cloudSnap.updatedAt || '') || 0;
+    const localMutTs = Date.parse(localMutationTsRef.current || '') || 0;
+    const lastSyncTs = Date.parse(lastAppliedCloudTsRef.current || '') || 0;
+
+    const countDone = (obj) => Object.values(obj || {}).filter(Boolean).length;
+    const localHasRealProgress =
+      countDone(localSnap.completedDays) > 0 ||
+      Object.keys(localSnap.dayLogs || {}).length > 0 ||
+      (Array.isArray(localSnap.athletesDatabase) &&
+        localSnap.athletesDatabase.some(
+          (r) => r && r.recordType !== 'BENCHMARK' && (countDone(r.completedDays) > 0 || Object.keys(r.dayLogs || {}).length > 0 || r.id !== 'atleta-principal')
+        ));
+
+    // Caso 1: Celular/Navegador novo sem alterações locais -> adota 100% o que está salvo na nuvem!
+    if (!localMutTs && !localHasRealProgress) {
+      return { merged: cloudSnap, shouldPushMerged: false };
+    }
+
+    // Caso 2: Aparelho já estava sincronizado anteriormente e não sofreu edições offline desde o último sync
+    if (hadPriorCloudSync && localMutTs <= lastSyncTs && cloudTs >= lastSyncTs) {
+      return { merged: cloudSnap, shouldPushMerged: false };
+    }
+
+    // Caso 3: Ambos possuem dados (ex: PC já tinha treinos salvos antes do pareamento ou edições concorrentes Web + Mobile)
+    const mergeTwoRecords = (primaryRec, secondaryRec, combineUnions) => {
+      if (!secondaryRec) return primaryRec;
+      if (!primaryRec) return secondaryRec;
+      const mergedCompleted = combineUnions ? { ...(secondaryRec.completedDays || {}), ...(primaryRec.completedDays || {}) } : { ...(primaryRec.completedDays || {}) };
+      if (combineUnions) {
+        Object.entries(secondaryRec.completedDays || {}).forEach(([k, v]) => {
+          if (v) mergedCompleted[k] = true;
+        });
+      }
+      const mergedLogs = { ...(secondaryRec.dayLogs || {}), ...(primaryRec.dayLogs || {}) };
+      Object.entries(secondaryRec.dayLogs || {}).forEach(([dayKey, secLog]) => {
+        const priLog = (primaryRec.dayLogs || {})[dayKey];
+        if (!priLog) {
+          if (combineUnions) mergedLogs[dayKey] = secLog;
+        } else {
+          const priConfTs = Date.parse(priLog.confirmedAt || '') || 0;
+          const secConfTs = Date.parse(secLog.confirmedAt || '') || 0;
+          if (secConfTs > priConfTs) {
+            mergedLogs[dayKey] = secLog;
+          }
+        }
+      });
+      return {
+        ...secondaryRec,
+        ...primaryRec,
+        completedDays: mergedCompleted,
+        dayLogs: mergedLogs,
+        oneRMs: { ...(secondaryRec.oneRMs || {}), ...(primaryRec.oneRMs || {}) },
+        customPcts: { ...(secondaryRec.customPcts || {}), ...(primaryRec.customPcts || {}) }
+      };
+    };
+
+    const cloudWinsPrimary = cloudTs >= localMutTs;
+    const primarySnap = cloudWinsPrimary ? cloudSnap : localSnap;
+    const secondarySnap = cloudWinsPrimary ? localSnap : cloudSnap;
+    const combineUnions = !hadPriorCloudSync || (localMutTs > lastSyncTs && cloudTs > lastSyncTs);
+
+    const priDb = Array.isArray(primarySnap.athletesDatabase) ? primarySnap.athletesDatabase : [];
+    const secDb = Array.isArray(secondarySnap.athletesDatabase) ? secondarySnap.athletesDatabase : [];
+    const consumedSecIndexes = new Set();
+
+    const mergedDb = priDb.map((pRec) => {
+      if (!pRec || typeof pRec !== 'object') return null;
+      let matchIdx = secDb.findIndex((sRec, idx) => !consumedSecIndexes.has(idx) && sRec && sRec.id === pRec.id);
+      if (matchIdx === -1 && pRec.recordType === 'ATHLETE') {
+        const pNorm = normalizeAthleteKeyName(pRec.name);
+        if (pNorm) {
+          matchIdx = secDb.findIndex(
+            (sRec, idx) => !consumedSecIndexes.has(idx) && sRec && sRec.recordType === 'ATHLETE' && normalizeAthleteKeyName(sRec.name) === pNorm
+          );
+        }
+      }
+      if (matchIdx >= 0) {
+        consumedSecIndexes.add(matchIdx);
+        const sRec = secDb[matchIdx];
+        const pRecTs = Date.parse(pRec.updatedAt || '') || 0;
+        const sRecTs = Date.parse(sRec.updatedAt || '') || 0;
+        const pDone = countDone(pRec.completedDays);
+        const sDone = countDone(sRec.completedDays);
+        // Se um dos lados tinha progresso real confirmado e o outro estava zerado no primeiro pareamento, prioriza quem tem progresso
+        const preferSec = !hadPriorCloudSync && sDone > pDone && pDone === 0;
+        const recWinner = (preferSec || sRecTs > pRecTs) ? sRec : pRec;
+        const recLoser = recWinner === sRec ? pRec : sRec;
+        return { ...mergeTwoRecords(recWinner, recLoser, combineUnions), id: pRec.id };
+      }
+      return pRec;
+    }).filter(Boolean);
+
+    if (combineUnions) {
+      secDb.forEach((sRec, idx) => {
+        if (!consumedSecIndexes.has(idx) && sRec && typeof sRec === 'object') {
+          mergedDb.push(sRec);
+        }
+      });
+    }
+
+    // Escolhe o atleta ativo alvo (respeita URL ?athlete= se existir no banco mesclado)
+    let targetActiveId = primarySnap.activeAthleteId || 'atleta-principal';
+    try {
+      if (typeof window !== 'undefined' && window.location && window.location.search) {
+        const urlAth = new URLSearchParams(window.location.search).get('athlete');
+        if (urlAth && mergedDb.some((r) => r.id === urlAth)) {
+          targetActiveId = urlAth;
+        }
+      }
+    } catch (_e) {}
+
+    const activeRecInMerged = mergedDb.find((r) => r.id === targetActiveId) || mergedDb[0];
+    const mergedStamp = combineUnions && localHasRealProgress && (!cloudTs || localMutTs > cloudTs)
+      ? new Date().toISOString()
+      : (primarySnap.updatedAt || new Date().toISOString());
+
+    const merged = {
+      ...secondarySnap,
+      ...primarySnap,
+      updatedAt: mergedStamp,
+      activeAthleteId: activeRecInMerged ? activeRecInMerged.id : targetActiveId,
+      divisionKey: (activeRecInMerged && activeRecInMerged.divisionKey) || primarySnap.divisionKey || 'MEN_OPEN',
+      athleteWeight: (activeRecInMerged && activeRecInMerged.athleteWeight) || primarySnap.athleteWeight || 75,
+      goalPace: (activeRecInMerged && activeRecInMerged.goalPace) || primarySnap.goalPace || '04:45',
+      runningZonesKmh: (activeRecInMerged && activeRecInMerged.runningZonesKmh) || primarySnap.runningZonesKmh,
+      completedDays: (activeRecInMerged && activeRecInMerged.completedDays) || primarySnap.completedDays || {},
+      dayLogs: (activeRecInMerged && activeRecInMerged.dayLogs) || primarySnap.dayLogs || {},
+      oneRMs: (activeRecInMerged && activeRecInMerged.oneRMs) || primarySnap.oneRMs || {},
+      customPcts: (activeRecInMerged && activeRecInMerged.customPcts) || primarySnap.customPcts || {},
+      roxzoneTargetSec: (activeRecInMerged && activeRecInMerged.roxzoneTargetSec) || primarySnap.roxzoneTargetSec || 22,
+      fractionationProfile: (activeRecInMerged && activeRecInMerged.fractionationProfile) || primarySnap.fractionationProfile || 'BALANCED_PARETO',
+      athletesDatabase: mergedDb.slice(0, 50)
+    };
+
+    const shouldPushMerged = !cloudWinsPrimary || (combineUnions && localHasRealProgress && JSON.stringify(merged.completedDays) !== JSON.stringify(cloudSnap.completedDays));
+    return { merged, shouldPushMerged };
   };
 
   const applyAthleteSyncSnapshot = (snapshot) => {
     if (!snapshot || Number(snapshot.schemaVersion) !== 1) {
       throw new Error('Formato de snapshot inválido (schemaVersion !== 1).');
     }
-    if (Array.isArray(snapshot.athletesDatabase) && snapshot.athletesDatabase.length > 0) {
-      setAthletesDatabase(snapshot.athletesDatabase);
-      safeSetItem('hyrox_athletes_database_v1', JSON.stringify(snapshot.athletesDatabase));
+    isApplyingRemoteRef.current = true;
+    try {
+      if (Array.isArray(snapshot.athletesDatabase) && snapshot.athletesDatabase.length > 0) {
+        setAthletesDatabase(snapshot.athletesDatabase);
+        safeSetItem('hyrox_athletes_database_v1', JSON.stringify(snapshot.athletesDatabase));
+      }
+      if (typeof snapshot.activeAthleteId === 'string' && snapshot.activeAthleteId) {
+        setActiveAthleteId(snapshot.activeAthleteId);
+        safeSetItem('hyrox_active_athlete_id', snapshot.activeAthleteId);
+      }
+      if (snapshot.selectedDayNum >= 1 && snapshot.selectedDayNum <= 26) {
+        setSelectedDayNum(Number(snapshot.selectedDayNum));
+      }
+      if (['WOMEN_OPEN', 'MEN_OPEN', 'WOMEN_PRO', 'MEN_PRO'].includes(snapshot.divisionKey)) {
+        setDivisionKey(snapshot.divisionKey);
+      }
+      if (snapshot.athleteWeight >= 35 && snapshot.athleteWeight <= 200) {
+        setAthleteWeight(Number(snapshot.athleteWeight));
+      }
+      if (typeof snapshot.goalPace === 'string' && snapshot.goalPace.includes(':')) {
+        setGoalPace(snapshot.goalPace);
+      }
+      if (snapshot.runningZonesKmh && typeof snapshot.runningZonesKmh === 'object') {
+        const baseZones = buildDefaultRunningZonesKmh(snapshot.goalPace || '04:45');
+        setRunningZonesKmh({
+          Z1: Math.max(4, Math.min(25, parseFloat(snapshot.runningZonesKmh.Z1) || baseZones.Z1)),
+          Z2: Math.max(4, Math.min(25, parseFloat(snapshot.runningZonesKmh.Z2) || baseZones.Z2)),
+          Z3: Math.max(4, Math.min(25, parseFloat(snapshot.runningZonesKmh.Z3) || baseZones.Z3)),
+          Z4: Math.max(4, Math.min(25, parseFloat(snapshot.runningZonesKmh.Z4) || baseZones.Z4)),
+          Z5: Math.max(4, Math.min(25, parseFloat(snapshot.runningZonesKmh.Z5) || baseZones.Z5))
+        });
+      }
+      if (['CONFIRMED_ONLY', 'ALL_WITH_PLANNED'].includes(snapshot.analyticsScope)) {
+        setAnalyticsScope(snapshot.analyticsScope);
+      }
+      if (snapshot.completedDays && typeof snapshot.completedDays === 'object') {
+        setCompletedDays(snapshot.completedDays);
+      }
+      if (snapshot.dayLogs && typeof snapshot.dayLogs === 'object') {
+        setDayLogs(snapshot.dayLogs);
+      }
+      if (snapshot.oneRMs && typeof snapshot.oneRMs === 'object') {
+        const defaultRMs = {};
+        Object.values(STRENGTH_EXERCISES).forEach((ex) => { defaultRMs[ex.id] = ex.default1RM; });
+        setOneRMs({ ...defaultRMs, ...snapshot.oneRMs });
+      }
+      if (snapshot.customPcts && typeof snapshot.customPcts === 'object') {
+        const defaultCustomPcts = {
+          'backSquat_d1': 0.775,
+          'frontSquat_d1': 0.70,
+          'rdl_d1': 0.725,
+          'bulgarianSplitSquat_d8': 0.775,
+          'barbellWalkingLunges_d8': 0.725,
+          'trapBarDeadlift_d15': 0.80,
+          'backSquat_d15': 0.80,
+          'gobletSquat_d21': 0.575,
+          'dbPushPress_d21': 0.575,
+          'bentOverRow_d21': 0.575
+        };
+        setCustomPcts({ ...defaultCustomPcts, ...snapshot.customPcts });
+      }
+      if (snapshot.roxzoneTargetSec >= 12 && snapshot.roxzoneTargetSec <= 60) {
+        setRoxzoneTargetSec(Number(snapshot.roxzoneTargetSec));
+      }
+      if (['SAFE_80_20', 'BALANCED_PARETO', 'ELITE_DENSITY'].includes(snapshot.fractionationProfile)) {
+        setFractionationProfile(snapshot.fractionationProfile);
+      }
+      const stamp = snapshot.updatedAt || new Date().toISOString();
+      lastAppliedCloudTsRef.current = stamp;
+      setLastSyncedAt(stamp);
+      safeSetItem('hyrox_last_synced_at', stamp);
+    } finally {
+      setTimeout(() => {
+        isApplyingRemoteRef.current = false;
+      }, 120);
     }
-    if (typeof snapshot.activeAthleteId === 'string' && snapshot.activeAthleteId) {
-      setActiveAthleteId(snapshot.activeAthleteId);
-      safeSetItem('hyrox_active_athlete_id', snapshot.activeAthleteId);
-    }
-    if (snapshot.selectedDayNum >= 1 && snapshot.selectedDayNum <= 26) {
-      setSelectedDayNum(Number(snapshot.selectedDayNum));
-    }
-    if (['WOMEN_OPEN', 'MEN_OPEN', 'WOMEN_PRO', 'MEN_PRO'].includes(snapshot.divisionKey)) {
-      setDivisionKey(snapshot.divisionKey);
-    }
-    if (snapshot.athleteWeight >= 35 && snapshot.athleteWeight <= 200) {
-      setAthleteWeight(Number(snapshot.athleteWeight));
-    }
-    if (typeof snapshot.goalPace === 'string' && snapshot.goalPace.includes(':')) {
-      setGoalPace(snapshot.goalPace);
-    }
-    if (snapshot.runningZonesKmh && typeof snapshot.runningZonesKmh === 'object') {
-      setRunningZonesKmh((prev) => ({
-        ...prev,
-        Z1: Math.max(4, Math.min(25, parseFloat(snapshot.runningZonesKmh.Z1) || prev.Z1)),
-        Z2: Math.max(4, Math.min(25, parseFloat(snapshot.runningZonesKmh.Z2) || prev.Z2)),
-        Z3: Math.max(4, Math.min(25, parseFloat(snapshot.runningZonesKmh.Z3) || prev.Z3)),
-        Z4: Math.max(4, Math.min(25, parseFloat(snapshot.runningZonesKmh.Z4) || prev.Z4)),
-        Z5: Math.max(4, Math.min(25, parseFloat(snapshot.runningZonesKmh.Z5) || prev.Z5))
-      }));
-    }
-    if (['CONFIRMED_ONLY', 'ALL_WITH_PLANNED'].includes(snapshot.analyticsScope)) {
-      setAnalyticsScope(snapshot.analyticsScope);
-    }
-    if (snapshot.completedDays && typeof snapshot.completedDays === 'object') {
-      setCompletedDays(snapshot.completedDays);
-    }
-    if (snapshot.dayLogs && typeof snapshot.dayLogs === 'object') {
-      setDayLogs(snapshot.dayLogs);
-    }
-    if (snapshot.oneRMs && typeof snapshot.oneRMs === 'object') {
-      setOneRMs((prev) => ({ ...prev, ...snapshot.oneRMs }));
-    }
-    if (snapshot.customPcts && typeof snapshot.customPcts === 'object') {
-      setCustomPcts((prev) => ({ ...prev, ...snapshot.customPcts }));
-    }
-    if (snapshot.roxzoneTargetSec >= 12 && snapshot.roxzoneTargetSec <= 60) {
-      setRoxzoneTargetSec(Number(snapshot.roxzoneTargetSec));
-    }
-    if (['SAFE_80_20', 'BALANCED_PARETO', 'ELITE_DENSITY'].includes(snapshot.fractionationProfile)) {
-      setFractionationProfile(snapshot.fractionationProfile);
-    }
-    const stamp = snapshot.updatedAt || new Date().toISOString();
-    setLastSyncedAt(stamp);
-    safeSetItem('hyrox_last_synced_at', stamp);
   };
 
-  // Conversores JSON <-> Firestore REST API Value Format
+  // Conversores JSON <-> Firestore REST API Value Format (com proteção contra NaN/Infinity)
   const toFirestoreValue = (val) => {
     if (val === null || val === undefined) return { nullValue: null };
     if (typeof val === 'boolean') return { booleanValue: val };
     if (typeof val === 'number') {
+      if (!Number.isFinite(val)) return { integerValue: '0' };
       return Number.isInteger(val) ? { integerValue: String(val) } : { doubleValue: val };
     }
     if (typeof val === 'string') return { stringValue: val };
@@ -2612,7 +2877,9 @@ function App() {
     if (typeof val === 'object') {
       const fields = {};
       Object.entries(val).forEach(([k, v]) => {
-        fields[k] = toFirestoreValue(v);
+        if (v !== undefined) {
+          fields[k] = toFirestoreValue(v);
+        }
       });
       return { mapValue: { fields } };
     }
@@ -2641,26 +2908,36 @@ function App() {
     return null;
   };
 
-  const pushToCloudFirestore = async () => {
+  const pushToCloudFirestore = async (opts = {}) => {
+    const isSilent = Boolean(opts && opts.silent === true);
+    const useKeepalive = Boolean(opts && opts.keepalive === true);
+    if (typeof fetch !== 'function') return;
     const cleanCode = sanitizeSyncCode(syncCode);
     const cleanProj = String(firebaseProjectId || '').trim();
-    setSyncCode(cleanCode);
+    if (!isSilent) setSyncCode(cleanCode);
     if (!cleanProj) {
-      setSyncStatus('ERROR');
-      setSyncMessage('Indique o Firebase Project ID ou utilize a Exportação JSON direta.');
+      if (!isSilent) {
+        setSyncStatus('ERROR');
+        setSyncMessage('Indique o Firebase Project ID ou utilize a Exportação JSON direta.');
+      }
       return;
     }
+    isPushingRef.current = true;
     setSyncStatus('SYNCING');
-    setSyncMessage('A enviar perfil e progresso para o Cloud Firestore...');
-    setDbBannerMsg('A enviar todo o Banco de Dados para o Cloud Firestore...');
+    if (!isSilent) {
+      setSyncMessage('A enviar perfil e progresso para o Cloud Firestore...');
+      setDbBannerMsg('A enviar todo o Banco de Dados para o Cloud Firestore...');
+    }
     try {
-      const snapshot = buildAthleteSyncSnapshot(cleanCode);
+      const builder = latestBuildSnapshotRef.current || buildAthleteSyncSnapshot;
+      const snapshot = (opts && opts.snapshotOverride) ? opts.snapshotOverride : builder(cleanCode);
       const firestoreDoc = toFirestoreValue(snapshot).mapValue;
       const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cleanProj)}/databases/(default)/documents/hyrox_profiles/${encodeURIComponent(cleanCode)}`;
       const res = await fetch(endpoint, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(firestoreDoc)
+        body: JSON.stringify(firestoreDoc),
+        keepalive: useKeepalive
       });
       if (!res.ok) {
         let errDetail = `HTTP ${res.status}`;
@@ -2670,47 +2947,277 @@ function App() {
         } catch (_e) {}
         throw new Error(errDetail);
       }
+      lastAppliedCloudTsRef.current = snapshot.updatedAt;
+      localMutationTsRef.current = snapshot.updatedAt;
+      safeSetItem('hyrox_local_updated_at', snapshot.updatedAt);
       setLastSyncedAt(snapshot.updatedAt);
       safeSetItem('hyrox_last_synced_at', snapshot.updatedAt);
       setSyncStatus('SYNCED');
-      const okMsg = `Banco de Dados (${athletesDatabase.length} registros) sincronizado na nuvem Firestore com o código "${cleanCode}"!`;
+      const okMsg = `Sincronizado Web & Mobile automaticamente ("${cleanCode}")!`;
       setSyncMessage(okMsg);
-      setDbBannerMsg(okMsg);
-      setTimeout(() => setDbBannerMsg(''), 6000);
+      if (!isSilent) {
+        setDbBannerMsg(`Banco de Dados (${snapshot.athletesDatabase.length} registros) sincronizado na nuvem Firestore com o código "${cleanCode}"!`);
+        setTimeout(() => setDbBannerMsg(''), 6000);
+      }
     } catch (err) {
       setSyncStatus('ERROR');
-      const errMsg = `Dados guardados localmente no navegador. Falha ao enviar para a nuvem (${err.message}). Use "Exportar Banco (.JSON)" para backup portátil.`;
+      const errMsg = `Salvo localmente neste aparelho. Aguardando conexão com a nuvem (${err.message}).`;
       setSyncMessage(errMsg);
-      setDbBannerMsg(errMsg);
-      setTimeout(() => setDbBannerMsg(''), 7000);
+      if (!isSilent) {
+        setDbBannerMsg(errMsg);
+        setTimeout(() => setDbBannerMsg(''), 7000);
+      }
+    } finally {
+      isPushingRef.current = false;
     }
   };
 
-  const pullFromCloudFirestore = async () => {
+  const pullFromCloudFirestore = async (opts = {}) => {
+    const isSilent = Boolean(opts && opts.silent === true);
+    const isInitialBootstrap = Boolean(opts && opts.isInitialBootstrap === true);
+    if (typeof fetch !== 'function') return;
+    if (isPushingRef.current && isSilent) return;
     const cleanCode = sanitizeSyncCode(syncCode);
     const cleanProj = String(firebaseProjectId || '').trim();
-    setSyncCode(cleanCode);
+    if (!isSilent) setSyncCode(cleanCode);
     if (!cleanProj) {
-      setSyncStatus('ERROR');
-      setSyncMessage('Indique o Firebase Project ID ou importe um arquivo JSON.');
+      cloudHydratedRef.current = true;
+      if (!isSilent) {
+        setSyncStatus('ERROR');
+        setSyncMessage('Indique o Firebase Project ID ou importe um arquivo JSON.');
+      }
       return;
     }
-    setSyncStatus('SYNCING');
-    setSyncMessage('A carregar progresso da nuvem...');
+    if (!isSilent) {
+      setSyncStatus('SYNCING');
+      setSyncMessage('A carregar progresso da nuvem...');
+    }
     try {
       const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cleanProj)}/databases/(default)/documents/hyrox_profiles/${encodeURIComponent(cleanCode)}`;
-      const res = await fetch(endpoint, { method: 'GET' });
+      const res = await fetch(endpoint, { method: 'GET', cache: 'no-store' });
+      if (res.status === 404) {
+        cloudHydratedRef.current = true;
+        if (isInitialBootstrap) {
+          // Primeiro acesso deste código na nuvem: publica automaticamente o estado local!
+          await pushToCloudFirestore({ silent: true });
+        } else if (!isSilent) {
+          throw new Error('Código ainda não encontrado na nuvem');
+        }
+        return;
+      }
       if (!res.ok) {
-        throw new Error(res.status === 404 ? 'Código ainda não encontrado na nuvem' : `HTTP ${res.status}`);
+        throw new Error(`HTTP ${res.status}`);
       }
       const docJson = await res.json();
-      const parsedSnapshot = fromFirestoreValue({ mapValue: { fields: docJson.fields || {} } });
-      applyAthleteSyncSnapshot(parsedSnapshot);
+      const cloudSnapshot = fromFirestoreValue({ mapValue: { fields: docJson.fields || {} } });
+      if (!cloudSnapshot || Number(cloudSnapshot.schemaVersion) !== 1) {
+        cloudHydratedRef.current = true;
+        return;
+      }
+
+      // Se estamos em polling silencioso e a nuvem tem exatamente o mesmo timestamp já aplicado (e sem edição local pendente), nada a fazer
+      if (
+        isSilent &&
+        !isInitialBootstrap &&
+        cloudSnapshot.updatedAt &&
+        cloudSnapshot.updatedAt === lastAppliedCloudTsRef.current &&
+        (!localMutationTsRef.current || localMutationTsRef.current <= lastAppliedCloudTsRef.current)
+      ) {
+        cloudHydratedRef.current = true;
+        setSyncStatus('SYNCED');
+        return;
+      }
+
+      const builder = latestBuildSnapshotRef.current || buildAthleteSyncSnapshot;
+      const localSnapshot = builder(cleanCode, localMutationTsRef.current || cloudSnapshot.updatedAt);
+      const hadPriorSync = Boolean(lastAppliedCloudTsRef.current);
+
+      // Se o usuário clicou manualmente em "Carregar da Nuvem (Pull)", aplica direto da nuvem; caso contrário, usa mesclagem inteligente segura
+      if (!isSilent && !isInitialBootstrap) {
+        applyAthleteSyncSnapshot(cloudSnapshot);
+        cloudHydratedRef.current = true;
+        setSyncStatus('SYNCED');
+        setSyncMessage(`Progresso restaurado com sucesso do código "${cleanCode}"!`);
+        return;
+      }
+
+      const { merged, shouldPushMerged } = mergeCloudAndLocalSnapshots(cloudSnapshot, localSnapshot, hadPriorSync);
+      applyAthleteSyncSnapshot(merged);
+      cloudHydratedRef.current = true;
       setSyncStatus('SYNCED');
-      setSyncMessage(`Progresso restaurado com sucesso do código "${cleanCode}"!`);
+      setSyncMessage(`Sincronizado automaticamente Web ↔ Mobile ("${cleanCode}")!`);
+
+      if (shouldPushMerged) {
+        await pushToCloudFirestore({ silent: true, snapshotOverride: merged });
+      }
     } catch (err) {
-      setSyncStatus('ERROR');
-      setSyncMessage(`Não foi possível carregar da nuvem (${err.message}). Os seus dados locais permanecem intactos.`);
+      cloudHydratedRef.current = true;
+      if (!isSilent) {
+        setSyncStatus('ERROR');
+        setSyncMessage(`Não foi possível carregar da nuvem (${err.message}). Os seus dados locais permanecem intactos.`);
+      }
+    }
+  };
+
+  // Assinatura imutável apenas dos dados reais do atleta/banco (ignora updatedAt volátil para nunca gerar loop de eco)
+  const organicDataSignature = useMemo(() => {
+    const strippedDb = (Array.isArray(athletesDatabase) ? athletesDatabase : []).map((rec) => {
+      if (!rec || typeof rec !== 'object') return null;
+      const { updatedAt, ...rest } = rec;
+      return rest;
+    });
+    return JSON.stringify({
+      selectedDayNum,
+      divisionKey,
+      athleteWeight,
+      goalPace,
+      runningZonesKmh,
+      analyticsScope,
+      completedDays,
+      dayLogs,
+      oneRMs,
+      customPcts,
+      roxzoneTargetSec,
+      fractionationProfile,
+      activeAthleteId,
+      strippedDb
+    });
+  }, [
+    selectedDayNum,
+    divisionKey,
+    athleteWeight,
+    goalPace,
+    runningZonesKmh,
+    analyticsScope,
+    completedDays,
+    dayLogs,
+    oneRMs,
+    customPcts,
+    roxzoneTargetSec,
+    fractionationProfile,
+    activeAthleteId,
+    athletesDatabase
+  ]);
+
+  // 1) Hidratação Inicial Pull-Before-Push + Listeners de Foco/Visibilidade/Reconexão + Polling Leve (18s)
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof fetch !== 'function') return undefined;
+    cloudHydratedRef.current = false;
+    pullFromCloudFirestore({ silent: true, isInitialBootstrap: true });
+
+    const handleVisibilityOrFocus = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        if (autoPushTimerRef.current) {
+          clearTimeout(autoPushTimerRef.current);
+          autoPushTimerRef.current = null;
+          pushToCloudFirestore({ silent: true, keepalive: true });
+        }
+        return;
+      }
+      if (!autoPushTimerRef.current) {
+        pullFromCloudFirestore({ silent: true });
+      }
+    };
+
+    const handleOnline = () => {
+      pullFromCloudFirestore({ silent: true, isInitialBootstrap: true });
+    };
+
+    const handlePageHide = () => {
+      if (autoPushTimerRef.current) {
+        clearTimeout(autoPushTimerRef.current);
+        autoPushTimerRef.current = null;
+        pushToCloudFirestore({ silent: true, keepalive: true });
+      }
+    };
+
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('pagehide', handlePageHide);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    }
+
+    const pollInterval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      if (autoPushTimerRef.current || isPushingRef.current) return;
+      pullFromCloudFirestore({ silent: true });
+    }, 18000);
+
+    return () => {
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('pagehide', handlePageHide);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      }
+      clearInterval(pollInterval);
+    };
+  }, [syncCode, firebaseProjectId]);
+
+  // 2) Auto-Push Orgânico: qualquer alteração real feita pelo usuário em Web ou Mobile sobe automaticamente para a nuvem!
+  useEffect(() => {
+    if (initialSignatureRef.current === null) {
+      initialSignatureRef.current = organicDataSignature;
+      return undefined;
+    }
+    if (organicDataSignature === initialSignatureRef.current) {
+      return undefined;
+    }
+    initialSignatureRef.current = organicDataSignature;
+
+    if (isApplyingRemoteRef.current) {
+      return undefined;
+    }
+
+    const nowIso = new Date().toISOString();
+    localMutationTsRef.current = nowIso;
+    safeSetItem('hyrox_local_updated_at', nowIso);
+
+    if (!cloudHydratedRef.current) {
+      return undefined;
+    }
+
+    if (autoPushTimerRef.current) {
+      clearTimeout(autoPushTimerRef.current);
+    }
+    autoPushTimerRef.current = setTimeout(() => {
+      autoPushTimerRef.current = null;
+      pushToCloudFirestore({ silent: true });
+    }, 700);
+
+    return () => {
+      if (autoPushTimerRef.current) {
+        clearTimeout(autoPushTimerRef.current);
+      }
+    };
+  }, [organicDataSignature]);
+
+  const handleShareMobileSyncLink = async () => {
+    const cleanCode = sanitizeSyncCode(syncCode);
+    const baseOrigin = (typeof window !== 'undefined' && window.location && window.location.origin && window.location.origin.startsWith('http'))
+      ? window.location.origin
+      : 'https://hyrox-simulado-26d.web.app';
+    const directUrl = `${baseOrigin}/?sync=${encodeURIComponent(cleanCode)}&athlete=${encodeURIComponent(activeAthleteId || 'atleta-principal')}`;
+    try {
+      if (typeof navigator !== 'undefined' && navigator.share) {
+        await navigator.share({
+          title: `HYROX Periodização • ${activeAthleteRecord.name || 'Atleta'}`,
+          text: `Abra sua ficha HYROX sincronizada em tempo real (Web & Celular):`,
+          url: directUrl
+        });
+      } else if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(directUrl);
+      }
+      const msg = `Link direto copiado/pronto para o celular! Abra no smartphone para ver exatamente o mesmo atleta em tempo real: ${directUrl}`;
+      setSyncMessage(msg);
+      setDbBannerMsg(msg);
+      setTimeout(() => setDbBannerMsg(''), 6500);
+    } catch (_err) {
+      if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+        try { await navigator.clipboard.writeText(directUrl); } catch (_e) {}
+      }
+      setSyncMessage(`Link direto para o celular: ${directUrl}`);
     }
   };
 
@@ -2737,13 +3244,17 @@ function App() {
     const file = event.target.files && event.target.files[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = (e) => {
+    reader.onload = async (e) => {
       try {
         const parsed = JSON.parse(String(e.target.result || '{}'));
         applyAthleteSyncSnapshot(parsed);
         if (parsed.syncCode) setSyncCode(sanitizeSyncCode(parsed.syncCode));
         setSyncStatus('SYNCED');
-        setSyncMessage('Backup JSON importado com sucesso! Todos os 1RMs, treinos e táticas foram atualizados.');
+        const impMsg = 'Backup JSON importado e sincronizado na nuvem! Todos os 1RMs, treinos e atletas foram atualizados.';
+        setSyncMessage(impMsg);
+        setDbBannerMsg(impMsg);
+        setTimeout(() => setDbBannerMsg(''), 6000);
+        setTimeout(() => pushToCloudFirestore({ silent: true, snapshotOverride: { ...parsed, syncCode: sanitizeSyncCode(parsed.syncCode || syncCode), updatedAt: new Date().toISOString() } }), 250);
       } catch (err) {
         setSyncStatus('ERROR');
         setSyncMessage(`Erro ao importar JSON: ${err.message}`);
@@ -4174,10 +4685,16 @@ function App() {
                   ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40'
                   : 'bg-yellow-400/15 text-yellow-300 border-yellow-400/40 hover:bg-yellow-400/25'
               }`}
-              title="Sincronizar entre Web (PC) e Celular (PWA / Cloud / JSON)"
+              title="Salvamento Automático na Nuvem Ativo (Web ↔ Mobile)"
             >
-              <Cloud className="w-3.5 h-3.5 shrink-0" />
-              <span>Web &amp; Mobile Sync</span>
+              <Cloud className={`w-3.5 h-3.5 shrink-0 ${syncStatus === 'SYNCING' ? 'animate-pulse' : ''}`} />
+              <span>
+                {syncStatus === 'SYNCED'
+                  ? 'Salvo Web & Mobile'
+                  : syncStatus === 'SYNCING'
+                  ? 'Salvando Nuvem...'
+                  : 'Web & Mobile Sync'}
+              </span>
             </button>
           </div>
         </div>
@@ -7655,7 +8172,7 @@ function App() {
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={pushToCloudFirestore}
+                      onClick={() => pushToCloudFirestore()}
                       disabled={syncStatus === 'SYNCING'}
                       className="px-3 py-1.5 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 disabled:opacity-60 text-cyan-300 border border-cyan-500/40 text-xs font-bold flex items-center gap-1.5 transition-all"
                     >
@@ -7669,6 +8186,15 @@ function App() {
                     >
                       <Download className="w-3.5 h-3.5 text-emerald-400" />
                       Exportar Banco (.JSON)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleShareMobileSyncLink}
+                      className="px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 text-xs font-bold flex items-center gap-1.5 transition-all"
+                      title="Gera link direto que abre exatamente este mesmo atleta e banco sincronizado no celular"
+                    >
+                      <Smartphone className="w-3.5 h-3.5" />
+                      Abrir Mesmo Atleta no Celular (Link)
                     </button>
                     <button
                       type="button"
@@ -8109,6 +8635,15 @@ function App() {
         })()}
       </main>
 
+      {/* Input Global Oculto para Importação .JSON de Qualquer Aba */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="application/json,.json"
+        onChange={handleImportBackupJson}
+        className="hidden"
+      />
+
       {/* BARRA DE NAVEGAÇÃO INFERIOR FIXA PARA CELULAR (ERGONOMIA DE ACADEMIA - US2 - T010) */}
       <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 shadow-2xl">
         <div className="grid grid-cols-7">
@@ -8209,24 +8744,39 @@ function App() {
                 </div>
               </div>
 
+              <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-lg p-2.5 text-[11px] text-emerald-200 leading-relaxed">
+                <strong>Salvamento Orgânico Automático Ativo:</strong> tudo o que você salva no PC ou no Celular sobe automaticamente para a nuvem sob o código <code>{syncCode}</code> e aparece em todos os aparelhos do mesmo atleta sem precisar clicar em nada.
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
                 <button
-                  onClick={pushToCloudFirestore}
+                  type="button"
+                  onClick={() => pushToCloudFirestore()}
                   disabled={syncStatus === 'SYNCING'}
                   className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-yellow-400 hover:bg-yellow-300 disabled:opacity-50 text-slate-950 font-black text-xs transition-all"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${syncStatus === 'SYNCING' ? 'animate-spin' : ''}`} />
-                  Guardar na Nuvem (Push)
+                  Forçar Envio Agora (Push)
                 </button>
                 <button
-                  onClick={pullFromCloudFirestore}
+                  type="button"
+                  onClick={() => pullFromCloudFirestore()}
                   disabled={syncStatus === 'SYNCING'}
                   className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 disabled:opacity-50 text-cyan-300 border border-cyan-500/40 font-bold text-xs transition-all"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  Carregar da Nuvem (Pull)
+                  Forçar Atualização da Nuvem (Pull)
                 </button>
               </div>
+
+              <button
+                type="button"
+                onClick={handleShareMobileSyncLink}
+                className="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 font-bold text-xs transition-all"
+              >
+                <Smartphone className="w-4 h-4" />
+                Copiar / Enviar Link Direto p/ Abrir no Celular (Mesmo Atleta)
+              </button>
             </div>
 
             {/* Opção 2: Backup Direto JSON (Funciona 100% Offline / WhatsApp / AirDrop) */}
@@ -8253,13 +8803,7 @@ function App() {
                   <Upload className="w-3.5 h-3.5" />
                   Importar Backup (.JSON)
                 </button>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="application/json,.json"
-                  onChange={handleImportBackupJson}
-                  className="hidden"
-                />
+
               </div>
             </div>
 
@@ -8283,7 +8827,7 @@ function App() {
                 • <strong>Android (Chrome):</strong> Toque no menu <strong>⋮</strong> e selecione <strong>&quot;Instalar aplicação&quot;</strong> ou <strong>&quot;Adicionar ao tela principal&quot;</strong>.
               </p>
               <p className="text-slate-300">
-                • <strong>iPhone / iOS (Safari):</strong> Toque no botão <strong>Comcompartilhamentor (↑)</strong> na barra inferior e escolha <strong>&quot;Adicionar ao tela principal&quot;</strong>.
+                • <strong>iPhone / iOS (Safari):</strong> Toque no botão <strong>Compartilhar (↑)</strong> na barra inferior e escolha <strong>&quot;Adicionar ao tela principal&quot;</strong>.
               </p>
             </div>
           </div>
@@ -8564,6 +9108,6 @@ if (
     window.location.hostname === '127.0.0.1')
 ) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js?v=4').catch(() => {});
+    navigator.serviceWorker.register('/sw.js?v=5').catch(() => {});
   });
 }

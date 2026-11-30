@@ -63,7 +63,12 @@ A aba **Analytics & Gráficos (7)** implementa um motor vetorial interativo em *
 
 Todas as atualizações estruturais e evolutivas do projeto são registradas abaixo:
 
-- **v1.9.0 (Atual) — Auditoria Integral, Regras Firestore e Correção dos Botões do Banco de Dados (`010-database-buttons-real-data-audit`)**:
+- **v2.0.0 (Atual) — Salvamento Orgânico Automático & Sincronização em Tempo Real Web ↔ Mobile (`011-organic-cloud-sync-web-mobile`)**:
+  - **Auto-Save Orgânico na Nuvem (`Cloud Firestore` + `keepalive: true`)**: Toda confirmação de treino, velocidade/zona de corrida, 1RM, peso, pace GRP ou alteração no Banco de Dados de Alunos sobe automaticamente para a nuvem em `< 1s` sem necessidade de cliques manuais;
+  - **Hidratação Automática *Pull-Before-Push* no Celular & PC**: Ao abrir o aplicativo em qualquer navegador ou smartphone, o sistema busca primeiro os resultados mais recentes na nuvem antes de liberar gravações automáticas, garantindo que um celular recém-aberto exiba imediatamente os dados reais salvos em outro lugar sem jamais sobrescrevê-los;
+  - **Mesclagem Inteligente por Atleta & Atualização ao Vivo em Segundo Plano**: Unifica resultados do mesmo atleta por `id`/nome normalizado, preserva todos os dias confirmados (`confirmedAt`) e sincroniza automaticamente ao desbloquear a tela (`visibilitychange`, `focus`, `online`) e a cada `18s`;
+  - **Link Direto para Celular (`?sync=...&athlete=...`) & PWA Service Worker `v5`**: Botão com 1 toque para abrir exatamente a mesma ficha do atleta no smartphone e limpeza automática de caches antigos.
+- **v1.9.0 — Auditoria Integral, Regras Firestore e Correção dos Botões do Banco de Dados (`010-database-buttons-real-data-audit`)**:
   - **Correção das Regras do Cloud Firestore (`firestore.rules`)**: Inclusão dos campos `runningZonesKmh`, `analyticsScope`, `activeAthleteId` e `athletesDatabase` na allowlist com validação rigorosa de tipos e limites, desbloqueando o botão **"Guardar Todo o Banco na Nuvem (Firestore)"**;
   - **Feedback Inline & Ações na Tabela *Registros Guardados no Banco de Dados***: Todos os botões (`Guardar na Nuvem`, `Exportar Banco (.JSON)`, `Importar (.JSON)`, `Abrir Ficha`, `Perfil A`, `Perfil B` e `Remover`) agora exibem confirmação visual imediata junto à tabela;
   - **Proteção de Snapshots Históricos & Isolamento de Perfis**: Impede que o *Auto-Save* sobrescreva fotografias históricas (`SNAPSHOT`) quando abertas para visualização e evita vazamento de `customPcts` ao alternar entre atletas;
