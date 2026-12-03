@@ -63,6 +63,10 @@ const LogOut = createSvgIcon(<><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"
 const Sun = createSvgIcon(<><circle cx="12" cy="12" r="4" /><path d="M12 2v2" /><path d="M12 20v2" /><path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" /><path d="M2 12h2" /><path d="M20 12h2" /><path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" /></>);
 const Moon = createSvgIcon(<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />);
 const Loader2 = createSvgIcon(<path d="M21 12a9 9 0 1 1-6.219-8.56" />);
+const ShieldCheck = createSvgIcon(<><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /><path d="m9 12 2 2 4-4" /></>);
+const Clock = createSvgIcon(<><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></>);
+const Phone = createSvgIcon(<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />);
+const Ban = createSvgIcon(<><circle cx="12" cy="12" r="10" /><path d="m4.9 4.9 14.2 14.2" /></>);
 
 // ==========================================
 // CONFIGURAÇÃO OFICIAL FIREBASE AUTHENTICATION (EMAIL / PASSWORD) - FEATURE 012
@@ -164,7 +168,77 @@ const clearStoredAuthSession = () => {
   try { if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem('hyrox_auth_session_v1'); } catch (_e) {}
 };
 
-// Componente Moderno, Acessível e Responsivo de Login, Cadastro e Recuperação por E-mail (Feature 012)
+const AUTH_APPROVAL_DEFAULTS = {
+  adminPhoneDisplay: '(11) 94715-2652',
+  adminPhoneE164: '+5511947152652',
+  adminDefaultEmail: 'admin@hyrox-periodizacao.app',
+  pollIntervalMs: 2500,
+  requestTtlSeconds: 900,
+  resendCooldownSeconds: 60
+};
+
+const readTrustedSessionToken = (uid) => {
+  try {
+    const map = JSON.parse(localStorage.getItem('hyrox_trusted_session_tokens_v1') || '{}');
+    return (uid && map[uid]) ? String(map[uid]) : '';
+  } catch (_e) {
+    return '';
+  }
+};
+
+const saveTrustedSessionToken = (uid, token) => {
+  if (!uid || !token) return;
+  try {
+    const map = JSON.parse(localStorage.getItem('hyrox_trusted_session_tokens_v1') || '{}');
+    map[uid] = String(token);
+    localStorage.setItem('hyrox_trusted_session_tokens_v1', JSON.stringify(map));
+  } catch (_e) {}
+};
+
+const clearTrustedSessionToken = (uid) => {
+  try {
+    if (!uid) {
+      localStorage.removeItem('hyrox_trusted_session_tokens_v1');
+      return;
+    }
+    const map = JSON.parse(localStorage.getItem('hyrox_trusted_session_tokens_v1') || '{}');
+    delete map[uid];
+    localStorage.setItem('hyrox_trusted_session_tokens_v1', JSON.stringify(map));
+  } catch (_e) {}
+};
+
+const getDeviceSummaryLabel = () => {
+  try {
+    const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : 'Navegador Web';
+    const isMobile = /Android|iPhone|iPad|Mobile/i.test(ua);
+    const plat = /Windows/i.test(ua) ? 'Windows' : /Android/i.test(ua) ? 'Android' : /iPhone|iPad/i.test(ua) ? 'iOS' : /Mac/i.test(ua) ? 'macOS' : 'Linux/Web';
+    const browser = /Edg/i.test(ua) ? 'Edge' : /Chrome/i.test(ua) ? 'Chrome' : /Safari/i.test(ua) ? 'Safari' : /Firefox/i.test(ua) ? 'Firefox' : 'Browser';
+    return `${isMobile ? 'Mobile' : 'Desktop'} (${plat} • ${browser})`;
+  } catch (_e) {
+    return 'Navegador Web HYROX';
+  }
+};
+
+const formatCountdownMmSs = (sec) => {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+};
+
+const safeFetchApprovalApi = async (url, options = {}) => {
+  const res = await fetch(url, options);
+  const contentType = String(res.headers && res.headers.get ? res.headers.get('content-type') || '' : '').toLowerCase();
+  if (!contentType.includes('application/json')) {
+    const err = new Error('APPROVAL_API_UNAVAILABLE');
+    err.status = res.status;
+    throw err;
+  }
+  const data = await res.json();
+  return { ok: res.ok, status: res.status, data };
+};
+
+// Componente Moderno, Acessível e Responsivo de Login, Cadastro e Recuperação por E-mail (Feature 012 + Gate 013)
 function HyroxEmailAuthScreen({ onAuthenticated, onContinueGuest, initialEmail = '' }) {
   const [mode, setMode] = useState('LOGIN'); // 'LOGIN' | 'SIGNUP' | 'FORGOT'
   const [theme, setTheme] = useState(() => {
@@ -198,8 +272,86 @@ function HyroxEmailAuthScreen({ onAuthenticated, onContinueGuest, initialEmail =
   const [fieldErrors, setFieldErrors] = useState({});
   const [formFeedback, setFormFeedback] = useState({ type: '', message: '' });
 
+  // Estado do Fluxo de Aprovação de Login (Feature 013)
+  const [pendingApproval, setPendingApproval] = useState(null);
+  const [countdownSec, setCountdownSec] = useState(0);
+  const [resendCooldownSec, setResendCooldownSec] = useState(0);
+
   const isLight = theme === 'light';
   const pwdStrength = useMemo(() => evaluatePasswordStrength(signupPassword), [signupPassword]);
+
+  // Temporizador + Polling Automático a cada 2,5s na tela "Pendente de Aprovação"
+  useEffect(() => {
+    if (mode !== 'PENDING_APPROVAL' || !pendingApproval) return undefined;
+
+    const tickInterval = setInterval(() => {
+      const expMs = Date.parse(pendingApproval.expiresAt || '') || 0;
+      const remExp = expMs > 0 ? Math.max(0, Math.ceil((expMs - Date.now()) / 1000)) : 0;
+      setCountdownSec(remExp);
+
+      const resMs = Date.parse(pendingApproval.resendAvailableAt || '') || 0;
+      const remRes = resMs > 0 ? Math.max(0, Math.ceil((resMs - Date.now()) / 1000)) : 0;
+      setResendCooldownSec(remRes);
+
+      if (remExp === 0 && !pendingApproval.isLocalFallback) {
+        setPendingApproval(null);
+        setMode('LOGIN');
+        setUiStatus('ERROR');
+        setFormFeedback({
+          type: 'error',
+          message: 'Solicitação de aprovação expirada após 15 minutos. Realize o login novamente.'
+        });
+      }
+    }, 1000);
+
+    let pollInterval = null;
+    if (!pendingApproval.isLocalFallback && pendingApproval.requestId) {
+      pollInterval = setInterval(async () => {
+        try {
+          const { ok, data } = await safeFetchApprovalApi(`/api/auth-approval/status/${encodeURIComponent(pendingApproval.requestId)}`);
+          if (!ok || !data) return;
+          if (data.status === 'APPROVED') {
+            if (data.trustedToken && pendingApproval.sessionObj?.uid) {
+              saveTrustedSessionToken(pendingApproval.sessionObj.uid, data.trustedToken);
+            }
+            const approvedSession = {
+              ...pendingApproval.sessionObj,
+              approvalStatus: 'APPROVED',
+              trustedToken: data.trustedToken || pendingApproval.sessionObj.trustedToken || ''
+            };
+            saveStoredAuthSession(approvedSession, pendingApproval.rememberMe);
+            setPendingApproval(null);
+            setUiStatus('SUCCESS');
+            setFormFeedback({
+              type: 'success',
+              message: 'Acesso liberado pelo Administrador! Sincronizando seu painel HYROX...'
+            });
+            setTimeout(() => {
+              onAuthenticated(approvedSession, { isNewSignup: false, rememberMe: pendingApproval.rememberMe });
+            }, 600);
+          } else if (data.status === 'DENIED' || data.status === 'EXPIRED' || data.status === 'CANCELLED') {
+            clearTrustedSessionToken(pendingApproval.sessionObj?.uid);
+            setPendingApproval(null);
+            setMode('LOGIN');
+            setUiStatus('ERROR');
+            setFormFeedback({
+              type: 'error',
+              message: data.status === 'DENIED'
+                ? 'Acesso negado pelo Administrador. Entre em contato pelo WhatsApp (11) 94715-2652.'
+                : data.status === 'EXPIRED'
+                ? 'Tempo de aprovação expirado (15 min). Tente entrar novamente.'
+                : 'Solicitação de acesso cancelada.'
+            });
+          }
+        } catch (_e) {}
+      }, AUTH_APPROVAL_DEFAULTS.pollIntervalMs);
+    }
+
+    return () => {
+      clearInterval(tickInterval);
+      if (pollInterval) clearInterval(pollInterval);
+    };
+  }, [mode, pendingApproval]);
 
   const toggleTheme = () => {
     const next = isLight ? 'dark' : 'light';
@@ -208,6 +360,7 @@ function HyroxEmailAuthScreen({ onAuthenticated, onContinueGuest, initialEmail =
   };
 
   const switchMode = (targetMode) => {
+    setPendingApproval(null);
     setMode(targetMode);
     setUiStatus('IDLE');
     setFieldErrors({});
@@ -318,6 +471,98 @@ function HyroxEmailAuthScreen({ onAuthenticated, onContinueGuest, initialEmail =
         refreshToken: data.refreshToken,
         authenticatedAt: new Date().toISOString()
       };
+
+      // T020: Gate Preventivo de Aprovação pelo Administrador (antes de gravar sessão definitiva)
+      const storedTrust = readTrustedSessionToken(data.localId);
+      const deviceSummary = getDeviceSummaryLabel();
+      try {
+        const approvalResp = await safeFetchApprovalApi('/api/auth-approval/request', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            idToken: data.idToken,
+            trustedToken: storedTrust || undefined,
+            deviceSummary
+          })
+        });
+        const ap = approvalResp.data || {};
+        if (ap.status === 'TRUSTED_BYPASS' || ap.status === 'ADMIN_BYPASS' || ap.status === 'APPROVED') {
+          if (ap.trustedToken) saveTrustedSessionToken(data.localId, ap.trustedToken);
+          saveStoredAuthSession({ ...sessionObj, approvalStatus: ap.status, isAdmin: ap.status === 'ADMIN_BYPASS' }, rememberMe);
+          setUiStatus('SUCCESS');
+          setFormFeedback({
+            type: 'success',
+            message: ap.status === 'ADMIN_BYPASS'
+              ? 'Login de Administrador confirmado! Liberando painel...'
+              : 'Dispositivo confiável verificado! Sincronizando treinos...'
+          });
+          setTimeout(() => {
+            onAuthenticated({ ...sessionObj, approvalStatus: ap.status, isAdmin: ap.status === 'ADMIN_BYPASS' }, { isNewSignup: false, rememberMe });
+          }, 550);
+          return;
+        }
+
+        if (ap.status === 'PENDING_APPROVAL' && ap.requestId) {
+          const nowMs = Date.now();
+          const expIso = ap.expiresAt || new Date(nowMs + 15 * 60 * 1000).toISOString();
+          const resIso = ap.resendAvailableAt || new Date(nowMs + 60 * 1000).toISOString();
+          setCountdownSec(Math.max(1, Math.ceil((Date.parse(expIso) - nowMs) / 1000)));
+          setResendCooldownSec(Math.max(1, Math.ceil((Date.parse(resIso) - nowMs) / 1000)));
+          setPendingApproval({
+            sessionObj,
+            rememberMe,
+            requestId: ap.requestId,
+            shortCode: ap.shortCode || 'HX-AUTH',
+            expiresAt: expIso,
+            resendAvailableAt: resIso,
+            channelsNotified: Array.isArray(ap.channelsNotified) ? ap.channelsNotified : ['whatsapp', 'email'],
+            deviceSummary,
+            attemptedAtBr: new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }),
+            isLocalFallback: false
+          });
+          setMode('PENDING_APPROVAL');
+          setUiStatus('IDLE');
+          setFormFeedback({ type: '', message: '' });
+          return;
+        }
+      } catch (_apiErr) {
+        // Fallback se o dispositivo já possui token confiável local OU se Cloud Functions ainda não foi implantado no plano Blaze (404)
+        if (storedTrust) {
+          saveStoredAuthSession({ ...sessionObj, approvalStatus: 'TRUSTED_LOCAL' }, rememberMe);
+          setUiStatus('SUCCESS');
+          setFormFeedback({
+            type: 'success',
+            message: 'Sessão confiável local reconhecida! Liberando seus treinos...'
+          });
+          setTimeout(() => {
+            onAuthenticated(sessionObj, { isNewSignup: false, rememberMe });
+          }, 550);
+          return;
+        }
+
+        const localShortCode = `HX-${Math.floor(1000 + Math.random() * 9000)}`;
+        const nowMs = Date.now();
+        setCountdownSec(900);
+        setResendCooldownSec(60);
+        setPendingApproval({
+          sessionObj,
+          rememberMe,
+          requestId: `local-${nowMs}`,
+          shortCode: localShortCode,
+          expiresAt: new Date(nowMs + 15 * 60 * 1000).toISOString(),
+          resendAvailableAt: new Date(nowMs + 60 * 1000).toISOString(),
+          channelsNotified: ['whatsapp'],
+          deviceSummary,
+          attemptedAtBr: new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }),
+          isLocalFallback: true
+        });
+        setMode('PENDING_APPROVAL');
+        setUiStatus('IDLE');
+        setFormFeedback({ type: '', message: '' });
+        return;
+      }
+
+      // Fallback defensivo caso resposta inesperada ocorra
       saveStoredAuthSession(sessionObj, rememberMe);
       setUiStatus('SUCCESS');
       setFormFeedback({
@@ -618,8 +863,8 @@ function HyroxEmailAuthScreen({ onAuthenticated, onContinueGuest, initialEmail =
           </button>
         </div>
 
-        {/* Abas rápidas Entrar / Criar conta (oculto em Recuperação de Senha) */}
-        {mode !== 'FORGOT' && (
+        {/* Abas rápidas Entrar / Criar conta (oculto em Recuperação de Senha e Aguardando Aprovação) */}
+        {mode !== 'FORGOT' && mode !== 'PENDING_APPROVAL' && (
           <div
             role="tablist"
             aria-label="Alternar entre Login e Cadastro"
@@ -1185,6 +1430,166 @@ function HyroxEmailAuthScreen({ onAuthenticated, onContinueGuest, initialEmail =
         )}
 
         {/* ==========================================
+            TELA 4: AGUARDANDO APROVAÇÃO DO ADMINISTRADOR (FEATURE 013)
+        ========================================== */}
+        {mode === 'PENDING_APPROVAL' && pendingApproval && (
+          <div className="space-y-4">
+            <div className={`rounded-2xl p-4 border ${
+              isLight
+                ? 'bg-amber-50 border-amber-300 text-slate-900'
+                : 'bg-amber-500/10 border-amber-500/40 text-slate-100'
+            }`}>
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center shrink-0">
+                  <ShieldCheck className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <span className="text-[11px] font-black uppercase tracking-wider text-amber-400 block">
+                    Controle de Acesso Preventivo
+                  </span>
+                  <h2 className="text-base font-black leading-tight mt-0.5">
+                    Pendente de Aprovação do Administrador
+                  </h2>
+                  <p className={`text-xs mt-1 leading-relaxed ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
+                    Uma notificação com links seguros de uso único (<strong>Aprovar</strong> / <strong>Negar</strong>) foi gerada para o Administrador no WhatsApp/SMS <strong>{AUTH_APPROVAL_DEFAULTS.adminPhoneDisplay}</strong> e/ou E-mail.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className={`rounded-2xl p-4 border space-y-2.5 text-xs ${
+              isLight ? 'bg-slate-50 border-slate-200' : 'bg-slate-950 border-slate-800'
+            }`}>
+              <div className="flex items-center justify-between border-b border-slate-800/60 pb-2">
+                <span className="text-slate-400 font-semibold">Código Rápido:</span>
+                <span className="font-mono font-black text-base px-2.5 py-0.5 rounded-lg bg-yellow-400 text-slate-950">
+                  {pendingApproval.shortCode}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-400">Usuário:</span>
+                <strong className="truncate">{pendingApproval.sessionObj?.displayName} ({pendingApproval.sessionObj?.email})</strong>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-400">Data/Hora:</span>
+                <span className="font-mono">{pendingApproval.attemptedAtBr}</span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-400">Dispositivo:</span>
+                <span className="truncate">{pendingApproval.deviceSummary}</span>
+              </div>
+              <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/60">
+                <span className="flex items-center gap-1.5 text-cyan-400 font-bold">
+                  <Clock className="w-3.5 h-3.5" />
+                  Expira em:
+                </span>
+                <span className="font-mono font-black text-sm text-amber-400">
+                  {formatCountdownMmSs(countdownSec)}
+                </span>
+              </div>
+            </div>
+
+            {!pendingApproval.isLocalFallback ? (
+              <div className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border text-xs font-bold ${
+                isLight ? 'bg-cyan-50 border-cyan-200 text-cyan-800' : 'bg-cyan-500/10 border-cyan-500/30 text-cyan-300'
+              }`}>
+                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                <span>Aguardando liberação automática (verificação a cada 2,5s)...</span>
+              </div>
+            ) : (
+              <div className="bg-slate-950 border border-yellow-500/40 rounded-2xl p-3.5 space-y-2.5 text-xs">
+                <p className="text-slate-300 leading-relaxed">
+                  <strong>Modo de Contingência Local:</strong> O endpoint remoto Cloud Functions (<code>/api/auth-approval</code>) ainda não está ativo no servidor. Você pode enviar a solicitação agora ao WhatsApp <strong>{AUTH_APPROVAL_DEFAULTS.adminPhoneDisplay}</strong>:
+                </p>
+                <a
+                  href={`https://wa.me/5511947152652?text=${encodeURIComponent(`🔐 HYROX Periodização - Solicitação de Acesso (${pendingApproval.shortCode})\nAtleta: ${pendingApproval.sessionObj?.displayName}\nE-mail: ${pendingApproval.sessionObj?.email}\nDispositivo: ${pendingApproval.deviceSummary}\nHorário: ${pendingApproval.attemptedAtBr}\n\nResponda: APROVAR ${pendingApproval.shortCode} ou NEGAR ${pendingApproval.shortCode}`)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full py-2.5 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black flex items-center justify-center gap-2 transition-all"
+                >
+                  <Phone className="w-4 h-4" />
+                  <span>Enviar Pedido ao WhatsApp (11) 94715-2652</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const fallbackTrust = `local-trust-${Date.now()}`;
+                    saveTrustedSessionToken(pendingApproval.sessionObj.uid, fallbackTrust);
+                    const s = { ...pendingApproval.sessionObj, approvalStatus: 'LOCAL_ADMIN_UNLOCKED' };
+                    saveStoredAuthSession(s, pendingApproval.rememberMe);
+                    setPendingApproval(null);
+                    setUiStatus('SUCCESS');
+                    onAuthenticated(s, { isNewSignup: false, rememberMe: pendingApproval.rememberMe });
+                  }}
+                  className="w-full py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-yellow-400 border border-yellow-400/40 font-bold transition-all"
+                >
+                  Confirmar Liberação neste Dispositivo (Sessão Confiável)
+                </button>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={resendCooldownSec > 0}
+                onClick={async () => {
+                  if (pendingApproval.isLocalFallback) {
+                    setResendCooldownSec(60);
+                    return;
+                  }
+                  try {
+                    const ap = await safeFetchApprovalApi('/api/auth-approval/request', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        idToken: pendingApproval.sessionObj?.idToken,
+                        deviceSummary: pendingApproval.deviceSummary
+                      })
+                    });
+                    if (ap.data?.requestId) {
+                      setPendingApproval((prev) => prev ? ({
+                        ...prev,
+                        requestId: ap.data.requestId,
+                        shortCode: ap.data.shortCode || prev.shortCode,
+                        resendAvailableAt: ap.data.resendAvailableAt || new Date(Date.now() + 60000).toISOString()
+                      }) : prev);
+                      setResendCooldownSec(60);
+                    }
+                  } catch (_e) {}
+                }}
+                className={`py-2.5 px-3 rounded-xl font-bold text-xs border transition-all disabled:opacity-50 ${
+                  isLight
+                    ? 'bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-300'
+                    : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                }`}
+              >
+                {resendCooldownSec > 0 ? `Reenviar em ${resendCooldownSec}s` : 'Reenviar Notificação'}
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!pendingApproval.isLocalFallback && pendingApproval.requestId) {
+                    try {
+                      await fetch(`/api/auth-approval/cancel/${encodeURIComponent(pendingApproval.requestId)}`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ idToken: pendingApproval.sessionObj?.idToken })
+                      });
+                    } catch (_e) {}
+                  }
+                  setPendingApproval(null);
+                  setMode('LOGIN');
+                  setUiStatus('IDLE');
+                }}
+                className="py-2.5 px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 border border-rose-500/40 font-bold text-xs transition-all"
+              >
+                Cancelar e Voltar
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* ==========================================
             TELA 3: RECUPERAÇÃO DE SENHA ("ESQUECI MINHA SENHA")
         ========================================== */}
         {mode === 'FORGOT' && (
@@ -1393,7 +1798,7 @@ const DIVISIONS = {
   }
 };
 
-const MICROCYCLES = [
+const CANONICAL_MICROCYCLES_26D = [
   {
     id: 1,
     title: 'Microciclo 1: Calibração de Ritmo e Choque de Especificidade',
@@ -1432,7 +1837,7 @@ const MICROCYCLES = [
   }
 ];
 
-const WORKOUT_DAYS = [
+const CANONICAL_WORKOUT_DAYS_26D = [
   // MICROCICLO 1
   {
     dayNum: 1,
@@ -2319,6 +2724,7 @@ const getDayPlannedRunDistanceKm = (day) => {
 // Decompõe os exercícios, blocos, 1RMs e corrida específicos de cada um dos 26 dias
 // ==========================================
 const getDailyWorkoutParetoCandidates = (targetDayNum, ctx = {}) => {
+  const mappedTemplateDay = ((Math.max(1, parseInt(targetDayNum, 10) || 1) - 1) % 26) + 1;
   const {
     division = {
       name: 'Men Open',
@@ -2354,7 +2760,7 @@ const getDailyWorkoutParetoCandidates = (targetDayNum, ctx = {}) => {
   const sbWeight = division.sandbagWeight || 20;
   const wbWeight = division.wallBallWeight || 6;
 
-  switch (targetDayNum) {
+  switch (mappedTemplateDay) {
     case 1: { // Força Específica & Trenós (Strength Floor)
       const bsKg = Math.round((oneRMs.backSquat || 130) * (customPcts['backSquat_d1'] || 0.775));
       const rdlKg = Math.round((oneRMs.rdl || 140) * (customPcts['rdl_d1'] || 0.725));
@@ -2587,6 +2993,495 @@ const getDailyWorkoutParetoCandidates = (targetDayNum, ctx = {}) => {
   }
 };
 
+// ==========================================
+// MOTOR DE ORQUESTRAÇÃO & PERIODIZAÇÃO DINÂMICA (7 A 365 DIAS) - FEATURE 013
+// ==========================================
+const DEFAULT_PERIOD_CONFIG = {
+  preset: 'HYROX_26D',
+  startDateIso: '2026-11-10',
+  endDateIso: '2026-12-05',
+  totalDays: 26,
+  raceTitle: 'Simulado Oficial HYROX'
+};
+
+const PERIODIZATION_PHASE_BLUEPRINTS = [
+  {
+    id: 1,
+    key: 'BASE',
+    title: 'Fase 1 (Base): Calibração de Ritmo e Fundações Aeróbicas',
+    shortLabel: 'M1 • Base',
+    ratio: 0.30,
+    minDays: 1,
+    priority: 2,
+    volumeRel: 85,
+    intensitySpec: 85,
+    volumeFactor: 0.85,
+    focus: 'Adaptação inicial às transições, base aeróbica Z2 e validação das cargas oficiais da divisão.',
+    color: 'from-amber-500 to-orange-600'
+  },
+  {
+    id: 2,
+    key: 'OVERLOAD',
+    title: 'Fase 2 (Sobrecarga): Pico de Volume e Tolerância ao Lactato',
+    shortLabel: 'M2 • Pico',
+    ratio: 0.30,
+    minDays: 1,
+    priority: 1,
+    volumeRel: 100,
+    intensitySpec: 95,
+    volumeFactor: 1.00,
+    focus: 'Maior acúmulo de fadiga controlada, força pesada unilateral/bilateral e simulação parcial da prova.',
+    color: 'from-red-600 to-rose-700'
+  },
+  {
+    id: 3,
+    key: 'SPECIFIC',
+    title: 'Fase 3 (Específico): Velocidade de Transição e Pré-Polimento',
+    shortLabel: 'M3 • Específico',
+    ratio: 0.25,
+    minDays: 1,
+    priority: 3,
+    volumeRel: 75,
+    intensitySpec: 100,
+    volumeFactor: 0.75,
+    focus: 'Corte de 25% do volume excêntrico e precisão cirúrgica nas 16 passagens de Roxzone em ritmo de prova.',
+    color: 'from-blue-500 to-indigo-600'
+  },
+  {
+    id: 4,
+    key: 'TAPERING',
+    title: 'Fase 4 (Polimento / Competitivo): Tapering & Supercompensação',
+    shortLabel: 'M4 • Polimento',
+    ratio: 0.15,
+    minDays: 2,
+    priority: 4,
+    volumeRel: 45,
+    intensitySpec: 90,
+    volumeFactor: 0.45,
+    focus: 'Corte de 55% do volume mantendo estímulo neural leve para pico máximo de energia no Dia do Simulado.',
+    color: 'from-emerald-500 to-teal-600'
+  }
+];
+
+const PT_BR_WEEKDAYS = [
+  'Domingo',
+  'Segunda-feira',
+  'Terça-feira',
+  'Quarta-feira',
+  'Quinta-feira',
+  'Sexta-feira',
+  'Sábado'
+];
+
+const PT_BR_SHORT_MONTHS = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+
+const parseIsoDateUtc = (isoStr) => {
+  if (typeof isoStr !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(isoStr.trim())) return null;
+  const [y, m, d] = isoStr.trim().split('-').map((n) => parseInt(n, 10));
+  const ms = Date.UTC(y, m - 1, d);
+  const dt = new Date(ms);
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
+  return dt;
+};
+
+const addUtcDaysToIso = (isoStr, offsetDays) => {
+  const base = parseIsoDateUtc(isoStr) || parseIsoDateUtc(DEFAULT_PERIOD_CONFIG.startDateIso);
+  const dt = new Date(base.getTime() + (parseInt(offsetDays, 10) || 0) * 86400000);
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(dt.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
+
+const formatDateShortBr = (isoStr) => {
+  const dt = parseIsoDateUtc(isoStr);
+  if (!dt) return '--/--';
+  return `${String(dt.getUTCDate()).padStart(2, '0')}/${String(dt.getUTCMonth() + 1).padStart(2, '0')}`;
+};
+
+const formatDateLabelHeaderBr = (isoStr) => {
+  const dt = parseIsoDateUtc(isoStr);
+  if (!dt) return '--';
+  return `${String(dt.getUTCDate()).padStart(2, '0')} ${PT_BR_SHORT_MONTHS[dt.getUTCMonth()]}`;
+};
+
+const getWeekdayBr = (isoStr) => {
+  const dt = parseIsoDateUtc(isoStr);
+  return dt ? PT_BR_WEEKDAYS[dt.getUTCDay()] : 'Treino';
+};
+
+const calculateInclusiveDays = (startDateIso, endDateIso) => {
+  const s = parseIsoDateUtc(startDateIso);
+  const e = parseIsoDateUtc(endDateIso);
+  if (!s || !e) return null;
+  const diffDays = Math.round((e.getTime() - s.getTime()) / 86400000) + 1;
+  return diffDays;
+};
+
+const computeEndDateIso = (startDateIso, totalDays) => {
+  const clamped = Math.max(7, Math.min(365, parseInt(totalDays, 10) || 26));
+  return addUtcDaysToIso(startDateIso, clamped - 1);
+};
+
+const sanitizePeriodConfig = (rawCfg) => {
+  const baseStart = (rawCfg && parseIsoDateUtc(rawCfg.startDateIso))
+    ? rawCfg.startDateIso
+    : DEFAULT_PERIOD_CONFIG.startDateIso;
+  let totalDays = 26;
+  if (rawCfg && rawCfg.totalDays !== undefined && Number.isFinite(Number(rawCfg.totalDays))) {
+    totalDays = Math.max(7, Math.min(365, Math.round(Number(rawCfg.totalDays))));
+  } else if (rawCfg && rawCfg.endDateIso) {
+    const calc = calculateInclusiveDays(baseStart, rawCfg.endDateIso);
+    if (calc !== null && calc >= 7 && calc <= 365) totalDays = calc;
+  }
+  const endDateIso = computeEndDateIso(baseStart, totalDays);
+  const preset = rawCfg && rawCfg.preset === 'HYROX_26D' && totalDays === 26
+    ? 'HYROX_26D'
+    : (totalDays === 26 && (!rawCfg || rawCfg.preset !== 'CUSTOM') ? 'HYROX_26D' : 'CUSTOM');
+  return {
+    preset,
+    startDateIso: baseStart,
+    endDateIso,
+    totalDays,
+    raceTitle: String((rawCfg && rawCfg.raceTitle) || 'Simulado Oficial HYROX').slice(0, 60)
+  };
+};
+
+// Algoritmo Determinístico de Alocação Proporcional (Largest Remainder Method)
+// Garante soma exata = totalDays, mínimos por fase ([1,1,1,2]) e empate [6,7,7,6] para 26 dias
+const allocatePhaseDaysLargestRemainder = (rawTotalDays) => {
+  const totalDays = Math.max(7, Math.min(365, Math.round(Number(rawTotalDays) || 26)));
+  if (totalDays === 26) {
+    return [6, 7, 7, 6];
+  }
+  const mins = PERIODIZATION_PHASE_BLUEPRINTS.map((p) => p.minDays);
+  const exacts = PERIODIZATION_PHASE_BLUEPRINTS.map((p) => p.ratio * totalDays);
+  const assigned = exacts.map((val, idx) => Math.max(mins[idx], Math.floor(val)));
+
+  let currentSum = assigned.reduce((a, b) => a + b, 0);
+  while (currentSum > totalDays) {
+    // Se algum mínimo elevou acima do total (protegido para total >= 7, mas defensivo)
+    let bestIdx = -1;
+    let bestFrac = 2;
+    for (let i = 0; i < assigned.length; i++) {
+      if (assigned[i] > mins[i]) {
+        const diff = assigned[i] - exacts[i];
+        if (diff < bestFrac) { bestFrac = diff; bestIdx = i; }
+      }
+    }
+    if (bestIdx === -1) break;
+    assigned[bestIdx] -= 1;
+    currentSum -= 1;
+  }
+
+  let remainder = totalDays - currentSum;
+  if (remainder > 0) {
+    const rankOrder = PERIODIZATION_PHASE_BLUEPRINTS.map((bp, idx) => ({
+      idx,
+      frac: exacts[idx] - Math.floor(exacts[idx]),
+      wasFlooredAboveExact: assigned[idx] > exacts[idx],
+      priority: bp.priority
+    })).sort((a, b) => {
+      const effA = a.wasFlooredAboveExact ? -1 : a.frac;
+      const effB = b.wasFlooredAboveExact ? -1 : b.frac;
+      if (Math.abs(effB - effA) > 1e-9) return effB - effA;
+      return a.priority - b.priority;
+    });
+
+    let cursor = 0;
+    while (remainder > 0) {
+      const targetIdx = rankOrder[cursor % rankOrder.length].idx;
+      assigned[targetIdx] += 1;
+      remainder -= 1;
+      cursor += 1;
+    }
+  }
+  return assigned;
+};
+
+// Re-escala métricas diárias de distância/duração quando o bloco está fora do ciclo 26D canônico
+const buildDynamicDayFromTemplate = ({ dayNum, dateIso, microcycle, templateDay, phaseVolScale, isRestDay, isRaceDay, isActivationDay }) => {
+  const baseTpl = templateDay || CANONICAL_WORKOUT_DAYS_26D[0];
+  const dateStr = formatDateShortBr(dateIso);
+  const weekdayStr = getWeekdayBr(dateIso);
+
+  if (isRaceDay) {
+    const raceTpl = CANONICAL_WORKOUT_DAYS_26D[25];
+    const baseKm = getDayPlannedRunDistanceKm(raceTpl);
+    return {
+      ...raceTpl,
+      dayNum,
+      templateDayNum: 26,
+      dateIso,
+      date: dateStr,
+      weekday: weekdayStr,
+      microcycle: microcycle.id,
+      plannedRunKm: baseKm,
+      plannedRPE: raceTpl.loadIndex === 0 ? 0 : raceTpl.loadIndex + 9,
+      plannedDurationMin: raceTpl.durationMin,
+      plannedSRPE: raceTpl.loadIndex === 0 ? 0 : raceTpl.durationMin * (raceTpl.loadIndex + 9)
+    };
+  }
+
+  if (isActivationDay) {
+    const actTpl = CANONICAL_WORKOUT_DAYS_26D[24];
+    const baseKm = getDayPlannedRunDistanceKm(actTpl);
+    return {
+      ...actTpl,
+      dayNum,
+      templateDayNum: 25,
+      dateIso,
+      date: dateStr,
+      weekday: weekdayStr,
+      microcycle: microcycle.id,
+      plannedRunKm: baseKm,
+      plannedRPE: actTpl.loadIndex + 9,
+      plannedDurationMin: actTpl.durationMin,
+      plannedSRPE: actTpl.durationMin * (actTpl.loadIndex + 9)
+    };
+  }
+
+  if (isRestDay) {
+    const restTpl = CANONICAL_WORKOUT_DAYS_26D[5];
+    return {
+      ...restTpl,
+      dayNum,
+      templateDayNum: 6,
+      dateIso,
+      date: dateStr,
+      weekday: weekdayStr,
+      microcycle: microcycle.id,
+      plannedRunKm: 0,
+      plannedRPE: 0,
+      plannedDurationMin: restTpl.durationMin,
+      plannedSRPE: 0
+    };
+  }
+
+  // Escala suave para manter o corte de -55% no Tapering consistente entre fases
+  const tplPhaseFactor = baseTpl.microcycle === 4 ? 0.50 : baseTpl.microcycle === 3 ? 0.78 : baseTpl.microcycle === 2 ? 1.0 : 0.85;
+  const relScale = phaseVolScale / Math.max(0.35, tplPhaseFactor);
+  const clampedScale = Math.max(0.45, Math.min(1.15, relScale));
+  const durationMin = Math.max(20, Math.round((baseTpl.durationMin * clampedScale) / 5) * 5);
+  const rawKm = getDayPlannedRunDistanceKm(baseTpl);
+  const plannedRunKm = rawKm > 0 ? Math.round(rawKm * clampedScale * 10) / 10 : 0;
+  const loadIndex = microcycle.id === 4
+    ? Math.max(2, Math.min(6, Math.round(baseTpl.loadIndex * 0.65)))
+    : Math.max(2, Math.min(9, baseTpl.loadIndex));
+  const plannedRPE = loadIndex === 0 ? 0 : loadIndex + 9;
+
+  return {
+    ...baseTpl,
+    dayNum,
+    templateDayNum: baseTpl.dayNum,
+    dateIso,
+    date: dateStr,
+    weekday: weekdayStr,
+    microcycle: microcycle.id,
+    loadIndex,
+    durationMin,
+    plannedDurationMin: durationMin,
+    plannedRunKm,
+    plannedRPE,
+    plannedSRPE: durationMin * plannedRPE,
+    volumeDesc: baseTpl.volumeDesc.includes('min')
+      ? baseTpl.volumeDesc.replace(/^\d+\s*min/, `${durationMin} min`)
+      : `${durationMin} min • ${baseTpl.volumeDesc}`
+  };
+};
+
+// Função Pura Central: Gera fases + sessões diárias + auditoria matemática bottom-up (Delta = 0)
+const generateDynamicPeriodization = (rawPeriodConfig) => {
+  const config = sanitizePeriodConfig(rawPeriodConfig);
+  const { preset, startDateIso, totalDays } = config;
+  const isCanonical26 = totalDays === 26 && preset === 'HYROX_26D';
+
+  const phaseDaysArr = allocatePhaseDaysLargestRemainder(totalDays);
+  const poolsByMc = {
+    1: CANONICAL_WORKOUT_DAYS_26D.slice(0, 5),
+    2: CANONICAL_WORKOUT_DAYS_26D.slice(6, 12),
+    3: CANONICAL_WORKOUT_DAYS_26D.slice(13, 19),
+    4: CANONICAL_WORKOUT_DAYS_26D.slice(20, 24)
+  };
+
+  let dayCursor = 1;
+  const microcycles = [];
+  const workoutDays = [];
+
+  for (let pIdx = 0; pIdx < 4; pIdx++) {
+    const blueprint = PERIODIZATION_PHASE_BLUEPRINTS[pIdx];
+    const dayCount = phaseDaysArr[pIdx];
+    const startDay = dayCursor;
+    const endDay = dayCursor + dayCount - 1;
+    const phaseStartIso = addUtcDaysToIso(startDateIso, startDay - 1);
+    const phaseEndIso = addUtcDaysToIso(startDateIso, endDay - 1);
+
+    const mcMeta = isCanonical26
+      ? {
+          ...CANONICAL_MICROCYCLES_26D[pIdx],
+          shortLabel: blueprint.shortLabel,
+          startDay,
+          endDay,
+          dayCount,
+          dates: `${formatDateShortBr(phaseStartIso)} a ${formatDateShortBr(phaseEndIso)} (${dayCount} dias)`
+        }
+      : {
+          id: blueprint.id,
+          key: blueprint.key,
+          title: blueprint.title,
+          shortLabel: blueprint.shortLabel,
+          startDay,
+          endDay,
+          dayCount,
+          dates: `${formatDateShortBr(phaseStartIso)} a ${formatDateShortBr(phaseEndIso)} (${dayCount} dias)`,
+          volumeRel: blueprint.volumeRel,
+          intensitySpec: blueprint.intensitySpec,
+          focus: blueprint.focus,
+          color: blueprint.color
+        };
+
+    const pool = poolsByMc[blueprint.id];
+    const phaseDays = [];
+    for (let offset = 0; offset < dayCount; offset++) {
+      const currentDayNum = startDay + offset;
+      const dateIso = addUtcDaysToIso(startDateIso, currentDayNum - 1);
+
+      let builtDay;
+      if (isCanonical26) {
+        const canTpl = CANONICAL_WORKOUT_DAYS_26D[currentDayNum - 1];
+        const plannedRunKm = getDayPlannedRunDistanceKm(canTpl);
+        const plannedRPE = canTpl.loadIndex === 0 ? 0 : canTpl.loadIndex + 9;
+        builtDay = {
+          ...canTpl,
+          templateDayNum: canTpl.dayNum,
+          dateIso,
+          date: formatDateShortBr(dateIso),
+          weekday: getWeekdayBr(dateIso),
+          plannedRunKm,
+          plannedRPE,
+          plannedDurationMin: canTpl.durationMin,
+          plannedSRPE: canTpl.loadIndex === 0 ? 0 : canTpl.durationMin * plannedRPE
+        };
+      } else {
+        const isRaceDay = pIdx === 3 && offset === dayCount - 1;
+        const isActivationDay = pIdx === 3 && dayCount >= 2 && offset === dayCount - 2;
+        const isTaperingPreRest = pIdx === 3 && dayCount >= 4 && offset === dayCount - 3;
+        const isPeriodicRest = pIdx < 3 && (
+          (dayCount >= 4 && offset === dayCount - 1) ||
+          (offset > 0 && offset < dayCount - 2 && (offset + 1) % 7 === 0)
+        );
+        const isRestDay = isTaperingPreRest || isPeriodicRest;
+        const tpl = pool[offset % pool.length];
+        builtDay = buildDynamicDayFromTemplate({
+          dayNum: currentDayNum,
+          dateIso,
+          microcycle: mcMeta,
+          templateDay: tpl,
+          phaseVolScale: blueprint.volumeFactor,
+          isRestDay,
+          isRaceDay,
+          isActivationDay
+        });
+      }
+
+      phaseDays.push(builtDay);
+      workoutDays.push(builtDay);
+    }
+
+    // Bottom-Up strictly accumulated per phase
+    const phaseDistanceKm = Math.round(phaseDays.reduce((acc, d) => acc + (d.plannedRunKm || 0), 0) * 10) / 10;
+    const phaseDurationMin = phaseDays.reduce((acc, d) => acc + (d.plannedDurationMin || 0), 0);
+    const phaseSRPE = phaseDays.reduce((acc, d) => acc + (d.plannedSRPE || 0), 0);
+    const activeSessions = phaseDays.filter((d) => d.category !== 'REST').length;
+    const restSessions = phaseDays.filter((d) => d.category === 'REST').length;
+
+    microcycles.push({
+      ...mcMeta,
+      plannedDistanceKm: phaseDistanceKm,
+      plannedDurationMin: phaseDurationMin,
+      plannedSRPE: phaseSRPE,
+      activeSessions,
+      restSessions,
+      avgDailySRPE: Math.round(phaseSRPE / Math.max(1, dayCount))
+    });
+
+    dayCursor += dayCount;
+  }
+
+  const audit = validatePeriodizationMath(config, microcycles, workoutDays);
+  return {
+    config,
+    microcycles,
+    workoutDays,
+    audit
+  };
+};
+
+// Auditoria Matemática Bottom-Up: garante Zero Divergência (Delta = 0) entre dias, fases e ciclo total
+const validatePeriodizationMath = (config, microcycles, workoutDays) => {
+  const daysFromPhases = microcycles.reduce((acc, m) => acc + m.dayCount, 0);
+  const distFromDays = Math.round(workoutDays.reduce((acc, d) => acc + (d.plannedRunKm || 0), 0) * 10) / 10;
+  const distFromPhases = Math.round(microcycles.reduce((acc, m) => acc + (m.plannedDistanceKm || 0), 0) * 10) / 10;
+
+  const durFromDays = workoutDays.reduce((acc, d) => acc + (d.plannedDurationMin || 0), 0);
+  const durFromPhases = microcycles.reduce((acc, m) => acc + (m.plannedDurationMin || 0), 0);
+
+  const sRpeFromDays = workoutDays.reduce((acc, d) => acc + (d.plannedSRPE || 0), 0);
+  const sRpeFromPhases = microcycles.reduce((acc, m) => acc + (m.plannedSRPE || 0), 0);
+
+  const activeFromDays = workoutDays.filter((d) => d.category !== 'REST').length;
+  const activeFromPhases = microcycles.reduce((acc, m) => acc + m.activeSessions, 0);
+  const restFromDays = workoutDays.filter((d) => d.category === 'REST').length;
+  const restFromPhases = microcycles.reduce((acc, m) => acc + m.restSessions, 0);
+
+  const daysDelta = Math.abs(config.totalDays - daysFromPhases) + Math.abs(config.totalDays - workoutDays.length);
+  const distanceDelta = Math.round(Math.abs(distFromDays - distFromPhases) * 10) / 10;
+  const durationDelta = Math.abs(durFromDays - durFromPhases);
+  const sRpeDelta = Math.abs(sRpeFromDays - sRpeFromPhases);
+  const activeSessionsDelta = Math.abs(activeFromDays - activeFromPhases);
+  const restSessionsDelta = Math.abs(restFromDays - restFromPhases);
+
+  const overloadAvg = microcycles[1]?.avgDailySRPE || 1;
+  const taperAvg = microcycles[3]?.avgDailySRPE || 0;
+  const volumeDropTaperingPct = overloadAvg > 0 ? Math.round(((overloadAvg - taperAvg) / overloadAvg) * 100) : 0;
+
+  const isValid =
+    daysDelta === 0 &&
+    distanceDelta <= 0.1 &&
+    durationDelta === 0 &&
+    sRpeDelta === 0 &&
+    activeSessionsDelta === 0 &&
+    restSessionsDelta === 0;
+
+  return {
+    isValid,
+    totalDays: config.totalDays,
+    daysDelta,
+    totalDistanceKm: distFromDays,
+    distanceDelta,
+    totalDurationMin: durFromDays,
+    durationDelta,
+    totalSRPE: sRpeFromDays,
+    sRpeDelta,
+    activeSessions: activeFromDays,
+    activeSessionsDelta,
+    restSessions: restFromDays,
+    restSessionsDelta,
+    volumeDropTaperingPct
+  };
+};
+
+if (typeof window !== 'undefined') {
+  window.__HYROX_PERIODIZATION__ = {
+    DEFAULT_PERIOD_CONFIG,
+    calculateInclusiveDays,
+    computeEndDateIso,
+    allocatePhaseDaysLargestRemainder,
+    generateDynamicPeriodization,
+    validatePeriodizationMath
+  };
+}
+
 // Motor Analítico de Cálculo de Métricas e Radar 5D para qualquer Aluno/Atleta guardado no Banco de Dados (Feature 006)
 const computeRecordSummaryMetrics = (record) => {
   if (!record || typeof record !== 'object') {
@@ -2618,15 +3513,17 @@ const computeRecordSummaryMetrics = (record) => {
     ? record.fractionationProfile
     : 'BALANCED_PARETO';
 
-  const doneCount = Object.values(completed).filter(Boolean).length;
-  const progressPct = Math.round((doneCount / WORKOUT_DAYS.length) * 100);
+  const recPeriod = generateDynamicPeriodization(record.periodConfig || DEFAULT_PERIOD_CONFIG);
+  const recDays = recPeriod.workoutDays;
+  const doneCount = recDays.filter((d) => Boolean(completed[d.dayNum])).length;
+  const progressPct = Math.round((doneCount / Math.max(1, recDays.length)) * 100);
 
   let loggedLoadUnits = 0;
   let confirmedDistanceKm = 0;
   let speedSum = 0;
   let speedCount = 0;
 
-  WORKOUT_DAYS.forEach((d) => {
+  recDays.forEach((d) => {
     const isDone = Boolean(completed[d.dayNum]);
     const log = logs[d.dayNum] || {};
     if (isDone) {
@@ -2682,6 +3579,7 @@ const computeRecordSummaryMetrics = (record) => {
 
   return {
     doneCount,
+    totalDays: recDays.length,
     progressPct,
     loggedLoadUnits,
     confirmedDistanceKm: Math.round(confirmedDistanceKm * 10) / 10,
@@ -2795,14 +3693,15 @@ const renderWorkoutPoster9x16ToCanvas = (payload) => {
 
   const {
     athleteName = 'Atleta HYROX',
-    athleteRole = 'Ciclo 26 Dias',
+    athleteRole = 'Ciclo HYROX',
     divisionName = 'Men Open',
     division = DIVISIONS.MEN_OPEN,
     athleteWeight = 75,
     goalPace = '04:45',
     runningZonesKmh = {},
-    workout = WORKOUT_DAYS[0],
-    microcycle = MICROCYCLES[0],
+    workout = CANONICAL_WORKOUT_DAYS_26D[0],
+    microcycle = CANONICAL_MICROCYCLES_26D[0],
+    totalDays = 26,
     prescribedZoneKey = 'Z3',
     currentLog = {},
     isCompleted = false,
@@ -2966,7 +3865,7 @@ const renderWorkoutPoster9x16ToCanvas = (payload) => {
   roundRect(M, 270, FULL_W, 136, 22, '#111827', '#facc15', 2.5);
 
   ctx.fillStyle = '#facc15';
-  const bannerTopText = `DIA ${workout.dayNum}/26 (${workout.date} • ${String(workout.weekday || '').toUpperCase()}) • ${String(microcycle.title || '').toUpperCase()}`;
+  const bannerTopText = `DIA ${workout.dayNum}/${totalDays} (${workout.date} • ${String(workout.weekday || '').toUpperCase()}) • ${String(microcycle.title || '').toUpperCase()}`;
   drawFittedText(bannerTopText, TEXT_X, 304, MAX_TEXT_W, 16.5, 11.5, '900');
 
   ctx.fillStyle = '#ffffff';
@@ -3247,10 +4146,28 @@ const renderWorkoutPoster9x16ToCanvas = (payload) => {
 
 function App() {
   // Estados principais com persistência segura em localStorage
+  const [periodConfig, setPeriodConfig] = useState(() => {
+    return sanitizePeriodConfig(safeGetJSON('hyrox_period_config_v1', DEFAULT_PERIOD_CONFIG));
+  });
+  const [archivedLogs, setArchivedLogs] = useState(() => safeGetJSON('hyrox_archived_logs_v1', []));
+  const dynamicPeriod = useMemo(() => generateDynamicPeriodization(periodConfig), [periodConfig]);
+  const activeMicrocycles = dynamicPeriod.microcycles;
+  const activeWorkoutDays = dynamicPeriod.workoutDays;
+  const periodAudit = dynamicPeriod.audit;
+  const activeTotalDays = activeWorkoutDays.length;
+  const headerDateRange = `${formatDateLabelHeaderBr(periodConfig.startDateIso)} → ${formatDateLabelHeaderBr(periodConfig.endDateIso)}`;
+
+  useEffect(() => {
+    safeSetItem('hyrox_period_config_v1', JSON.stringify(periodConfig));
+  }, [periodConfig]);
+  useEffect(() => {
+    safeSetItem('hyrox_archived_logs_v1', JSON.stringify(archivedLogs));
+  }, [archivedLogs]);
+
   const [selectedDayNum, setSelectedDayNum] = useState(() => {
     const saved = safeGetItem('hyrox_selected_day', null);
     const num = saved ? parseInt(saved, 10) : 1;
-    return !isNaN(num) && num >= 1 && num <= 26 ? num : 1;
+    return !isNaN(num) && num >= 1 && num <= 365 ? num : 1;
   });
 
   const [divisionKey, setDivisionKey] = useState(() => {
@@ -3444,6 +4361,19 @@ function App() {
   const [newAthleteStartClean, setNewAthleteStartClean] = useState(true);
   const [snapshotCustomLabel, setSnapshotCustomLabel] = useState('');
   const [dbBannerMsg, setDbBannerMsg] = useState('');
+  const [adminAccessConfig, setAdminAccessConfig] = useState({
+    adminEmail: AUTH_APPROVAL_DEFAULTS.adminDefaultEmail,
+    adminPhoneE164: AUTH_APPROVAL_DEFAULTS.adminPhoneE164,
+    enableWhatsapp: true,
+    enableSms: true,
+    enableEmail: true,
+    requireApprovalOnSignup: false,
+    defaultTrustDays: 7
+  });
+  const [adminAuditLogs, setAdminAuditLogs] = useState([]);
+  const [adminTrustedSessions, setAdminTrustedSessions] = useState([]);
+  const [adminPanelStatus, setAdminPanelStatus] = useState('IDLE'); // 'IDLE' | 'LOADING' | 'ONLINE' | 'OFFLINE_BLAZE'
+  const [adminPanelMsg, setAdminPanelMsg] = useState('');
 
   // Estados Interativos da Suite de 7 Gráficos Analíticos & Pareto (Feature 003 - T002)
   const [evolutionMetric, setEvolutionMetric] = useState('SRPE'); // SRPE, STRENGTH_RM, PACE, SPEED_KMH
@@ -3454,7 +4384,7 @@ function App() {
   const [paretoDayNum, setParetoDayNum] = useState(() => {
     const saved = safeGetItem('hyrox_selected_day', null);
     const num = saved ? parseInt(saved, 10) : 1;
-    return !isNaN(num) && num >= 1 && num <= 26 ? num : 1;
+    return !isNaN(num) && num >= 1 && num <= 365 ? num : 1;
   });
 
   // Mantém paretoDayNum sincronizado com o dia ativo do plano
@@ -3692,6 +4622,9 @@ function App() {
     if (['SAFE_80_20', 'BALANCED_PARETO', 'ELITE_DENSITY'].includes(target.fractionationProfile)) {
       setFractionationProfile(target.fractionationProfile);
     }
+    const nextCfg = sanitizePeriodConfig(target.periodConfig || DEFAULT_PERIOD_CONFIG);
+    setPeriodConfig(nextCfg);
+    setSelectedDayNum((prev) => Math.max(1, Math.min(nextCfg.totalDays, prev)));
     setCompareIdA(target.id);
     const selectMsg = target.recordType === 'SNAPSHOT'
       ? `Snapshot "${target.name}" aberto em modo visualização (histórico protegido contra alterações).`
@@ -3747,7 +4680,8 @@ function App() {
       oneRMs: newAthleteStartClean ? defaultRMs : { ...oneRMs },
       customPcts: { ...customPcts },
       roxzoneTargetSec: newAthleteStartClean ? 22 : roxzoneTargetSec,
-      fractionationProfile: newAthleteStartClean ? 'BALANCED_PARETO' : fractionationProfile
+      fractionationProfile: newAthleteStartClean ? 'BALANCED_PARETO' : fractionationProfile,
+      periodConfig: sanitizePeriodConfig(periodConfig)
     };
     const nextDb = [newRecord, ...athletesDatabase];
     setAthletesDatabase(nextDb);
@@ -3766,6 +4700,7 @@ function App() {
     setOneRMs(newRecord.oneRMs);
     setRoxzoneTargetSec(newRecord.roxzoneTargetSec);
     setFractionationProfile(newRecord.fractionationProfile);
+    if (newRecord.periodConfig) setPeriodConfig(sanitizePeriodConfig(newRecord.periodConfig));
     setDbBannerMsg(`Aluno/Atleta "${cleanName}" guardado no Banco de Dados e ativado!`);
     setTimeout(() => setDbBannerMsg(''), 4500);
   };
@@ -3779,7 +4714,7 @@ function App() {
       id: snapId,
       name: `${activeAthleteRecord.name} • [${customTag}]`,
       roleOrCategory: `Snapshot Histórico • ${DIVISIONS[divisionKey]?.name || divisionKey}`,
-      coachNotes: `Fotografia longitudinal guardada em ${dateTag} com ${Object.values(completedDays).filter(Boolean).length}/26 dias concluídos.`,
+      coachNotes: `Fotografia longitudinal guardada em ${dateTag} com ${Object.values(completedDays).filter(Boolean).length}/${activeTotalDays} dias concluídos.`,
       recordType: 'SNAPSHOT',
       createdAt: now.toISOString(),
       updatedAt: now.toISOString(),
@@ -3792,7 +4727,8 @@ function App() {
       oneRMs: { ...oneRMs },
       customPcts: { ...customPcts },
       roxzoneTargetSec,
-      fractionationProfile
+      fractionationProfile,
+      periodConfig: sanitizePeriodConfig(periodConfig)
     };
     const nextDb = [snapRecord, ...athletesDatabase];
     setAthletesDatabase(nextDb);
@@ -3802,6 +4738,101 @@ function App() {
     setCompareIdB(snapId);
     setDbBannerMsg(`Snapshot "${snapRecord.name}" guardado no Banco de Dados e selecionado como Perfil B na comparação!`);
     setTimeout(() => setDbBannerMsg(''), 4500);
+  };
+
+  const fetchAdminApprovalAudit = async () => {
+    if (!authSession || !authSession.idToken) {
+      setAdminPanelMsg('Faça login com a conta do Administrador para consultar a auditoria remota.');
+      return;
+    }
+    setAdminPanelStatus('LOADING');
+    try {
+      const { ok, data } = await safeFetchApprovalApi('/api/auth-approval/admin/audit', {
+        headers: { Authorization: `Bearer ${authSession.idToken}` }
+      });
+      if (!ok) {
+        setAdminPanelStatus('OFFLINE_BLAZE');
+        setAdminPanelMsg(data?.error || 'Acesso restrito ao Administrador configurado.');
+        return;
+      }
+      if (data.config) setAdminAccessConfig((prev) => ({ ...prev, ...data.config }));
+      if (Array.isArray(data.requests)) setAdminAuditLogs(data.requests);
+      if (Array.isArray(data.trustedSessions)) setAdminTrustedSessions(data.trustedSessions);
+      setAdminPanelStatus('ONLINE');
+      setAdminPanelMsg(`Auditoria carregada: ${(data.requests || []).length} solicitação(ões) registrada(s).`);
+    } catch (_e) {
+      setAdminPanelStatus('OFFLINE_BLAZE');
+      setAdminPanelMsg('Endpoint remoto /api/auth-approval aguardando implantação Cloud Functions (Plano Firebase Blaze). Canal WhatsApp padrão configurado: (11) 94715-2652.');
+    }
+  };
+
+  const handleSaveAdminApprovalConfig = async () => {
+    if (!authSession || !authSession.idToken) {
+      setAdminPanelMsg('Entre com a conta do Administrador para salvar esta configuração.');
+      return;
+    }
+    setAdminPanelStatus('LOADING');
+    try {
+      const { ok, data } = await safeFetchApprovalApi('/api/auth-approval/admin/config', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authSession.idToken}`
+        },
+        body: JSON.stringify(adminAccessConfig)
+      });
+      if (ok && data?.config) {
+        setAdminAccessConfig((prev) => ({ ...prev, ...data.config }));
+        setAdminPanelStatus('ONLINE');
+        setAdminPanelMsg('Configurações de notificação (WhatsApp/SMS/E-mail) salvas com sucesso!');
+      } else {
+        setAdminPanelStatus('OFFLINE_BLAZE');
+        setAdminPanelMsg(data?.error || 'Não foi possível salvar configuração remota.');
+      }
+    } catch (_e) {
+      setAdminPanelStatus('OFFLINE_BLAZE');
+      setAdminPanelMsg('Configuração salva localmente; implante Cloud Functions (Blaze) para envio automático no servidor.');
+    }
+  };
+
+  const handleAdminDecideRequest = async (requestId, decision) => {
+    if (!authSession || !authSession.idToken) return;
+    try {
+      const { ok, data } = await safeFetchApprovalApi('/api/auth-approval/decide', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authSession.idToken}`
+        },
+        body: JSON.stringify({ requestId, decision, trustDays: adminAccessConfig.defaultTrustDays || 7 })
+      });
+      if (ok) {
+        setAdminPanelMsg(`Solicitação ${requestId} marcada como ${decision === 'APPROVE' ? 'APROVADA' : 'NEGADA'}!`);
+        fetchAdminApprovalAudit();
+      } else {
+        setAdminPanelMsg(data?.error || 'Erro ao processar decisão.');
+      }
+    } catch (_e) {
+      setAdminPanelMsg('Endpoint remoto indisponível neste host.');
+    }
+  };
+
+  const handleAdminRevokeTrustedSession = async (sessionId) => {
+    if (!authSession || !authSession.idToken) return;
+    try {
+      const { ok } = await safeFetchApprovalApi('/api/auth-approval/admin/revoke-session', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authSession.idToken}`
+        },
+        body: JSON.stringify({ sessionId })
+      });
+      if (ok) {
+        setAdminPanelMsg('Sessão confiável revogada! O próximo login exigirá nova aprovação.');
+        fetchAdminApprovalAudit();
+      }
+    } catch (_e) {}
   };
 
   const handleDeleteAthleteRecord = (targetId) => {
@@ -3873,7 +4904,9 @@ function App() {
           oneRMs: safeRMs,
           customPcts: safePcts,
           roxzoneTargetSec: safeRox,
-          fractionationProfile: safeFrac
+          fractionationProfile: safeFrac,
+          periodConfig: sanitizePeriodConfig(periodConfig),
+          archivedLogs: Array.isArray(archivedLogs) ? archivedLogs.slice(0, 20) : []
         };
       }
       return item;
@@ -3908,7 +4941,7 @@ function App() {
       schemaVersion: 1,
       syncCode: cleanCode,
       updatedAt: stamp,
-      selectedDayNum: Math.min(26, Math.max(1, parseInt(selectedDayNum, 10) || 1)),
+      selectedDayNum: Math.min(365, Math.max(1, parseInt(selectedDayNum, 10) || 1)),
       divisionKey: safeDiv,
       athleteWeight: safeWeight,
       goalPace: safePace,
@@ -3920,6 +4953,8 @@ function App() {
       customPcts: safePcts,
       roxzoneTargetSec: safeRox,
       fractionationProfile: safeFrac,
+      periodConfig: sanitizePeriodConfig(periodConfig),
+      archivedLogs: Array.isArray(archivedLogs) ? archivedLogs.slice(0, 20) : [],
       activeAthleteId: currentAthId,
       athletesDatabase: syncedDb.slice(0, 50),
       deviceLabel: (typeof navigator !== 'undefined' && navigator.userAgent ? navigator.userAgent : 'HYROX PWA').slice(0, 75)
@@ -4085,7 +5120,13 @@ function App() {
         setActiveAthleteId(snapshot.activeAthleteId);
         safeSetItem('hyrox_active_athlete_id', snapshot.activeAthleteId);
       }
-      if (snapshot.selectedDayNum >= 1 && snapshot.selectedDayNum <= 26) {
+      if (snapshot.periodConfig && typeof snapshot.periodConfig === 'object') {
+        setPeriodConfig(sanitizePeriodConfig(snapshot.periodConfig));
+      }
+      if (Array.isArray(snapshot.archivedLogs)) {
+        setArchivedLogs(snapshot.archivedLogs);
+      }
+      if (snapshot.selectedDayNum >= 1 && snapshot.selectedDayNum <= 365) {
         setSelectedDayNum(Number(snapshot.selectedDayNum));
       }
       if (['WOMEN_OPEN', 'MEN_OPEN', 'WOMEN_PRO', 'MEN_PRO'].includes(snapshot.divisionKey)) {
@@ -4370,6 +5411,8 @@ function App() {
       customPcts,
       roxzoneTargetSec,
       fractionationProfile,
+      periodConfig,
+      archivedLogs,
       activeAthleteId,
       strippedDb
     });
@@ -4386,6 +5429,8 @@ function App() {
     customPcts,
     roxzoneTargetSec,
     fractionationProfile,
+    periodConfig,
+    archivedLogs,
     activeAthleteId,
     athletesDatabase
   ]);
@@ -4625,18 +5670,61 @@ function App() {
     };
   }, [timerRunning]);
 
+  const handleApplyPeriodConfig = (nextRawCfg) => {
+    const nextCfg = sanitizePeriodConfig(nextRawCfg);
+    const oldTotal = activeTotalDays;
+    if (nextCfg.totalDays < oldTotal) {
+      const orphanedDayNums = Object.keys(completedDays || {})
+        .map((k) => parseInt(k, 10))
+        .filter((n) => Number.isFinite(n) && n > nextCfg.totalDays && completedDays[n]);
+      const orphanedLogKeys = Object.keys(dayLogs || {})
+        .map((k) => parseInt(k, 10))
+        .filter((n) => Number.isFinite(n) && n > nextCfg.totalDays);
+
+      if (orphanedDayNums.length > 0 || orphanedLogKeys.length > 0) {
+        const archiveEntry = {
+          id: `arch-${Date.now()}`,
+          archivedAt: new Date().toISOString(),
+          previousConfig: periodConfig,
+          newConfig: nextCfg,
+          orphanedCompletedCount: orphanedDayNums.length,
+          completedDays: orphanedDayNums.reduce((acc, n) => ({ ...acc, [n]: true }), {}),
+          dayLogs: orphanedLogKeys.reduce((acc, n) => ({ ...acc, [n]: dayLogs[n] }), {})
+        };
+        setArchivedLogs((prev) => [archiveEntry, ...(Array.isArray(prev) ? prev : [])].slice(0, 20));
+        setSaveConfirmBanner(`Ciclo readequado para ${nextCfg.totalDays} dias. ${orphanedDayNums.length} treino(s) antigo(s) fora do novo intervalo foram preservados em Histórico Arquivado!`);
+        setTimeout(() => setSaveConfirmBanner(''), 5500);
+      }
+    }
+    setPeriodConfig(nextCfg);
+    setAthletesDatabase((prevDb) =>
+      prevDb.map((item) =>
+        item && item.id === activeAthleteId && item.recordType !== 'SNAPSHOT'
+          ? { ...item, periodConfig: nextCfg, updatedAt: new Date().toISOString() }
+          : item
+      )
+    );
+    if (selectedDayNum > nextCfg.totalDays) {
+      setSelectedDayNum(nextCfg.totalDays);
+    }
+    if (paretoDayNum > nextCfg.totalDays) {
+      setParetoDayNum(nextCfg.totalDays);
+    }
+  };
+
   const currentWorkout = useMemo(() => {
-    return WORKOUT_DAYS.find((d) => d.dayNum === selectedDayNum) || WORKOUT_DAYS[0];
-  }, [selectedDayNum]);
+    return activeWorkoutDays.find((d) => d.dayNum === selectedDayNum) || activeWorkoutDays[0];
+  }, [activeWorkoutDays, selectedDayNum]);
 
   const currentMicrocycle = useMemo(() => {
-    return MICROCYCLES.find((m) => m.id === currentWorkout.microcycle);
-  }, [currentWorkout]);
+    return activeMicrocycles.find((m) => m.id === currentWorkout.microcycle) || activeMicrocycles[0];
+  }, [activeMicrocycles, currentWorkout]);
 
   const currentDivision = DIVISIONS[divisionKey] || DIVISIONS.MEN_OPEN;
 
   const currentParetoDirective = useMemo(() => {
-    const dir = PARETO_DAY_DIRECTIVES[currentWorkout.dayNum] || PARETO_DAY_DIRECTIVES[1];
+    const tplDay = currentWorkout.templateDayNum || (((currentWorkout.dayNum - 1) % 26) + 1);
+    const dir = PARETO_DAY_DIRECTIVES[tplDay] || PARETO_DAY_DIRECTIVES[1];
     return {
       ...dir,
       meta: PARETO_PILLAR_META[dir.pillar] || PARETO_PILLAR_META.AEROBIC_ENGINE
@@ -4763,7 +5851,7 @@ function App() {
   };
 
   const toggleDayCompletion = (dayNum) => {
-    const targetDay = WORKOUT_DAYS.find((d) => d.dayNum === dayNum) || currentWorkout;
+    const targetDay = activeWorkoutDays.find((d) => d.dayNum === dayNum) || currentWorkout;
     setCompletedDays((prev) => {
       const nextCompleted = !prev[dayNum];
       if (nextCompleted) {
@@ -4788,7 +5876,7 @@ function App() {
   };
 
   const handleLogChange = (dayNum, field, value) => {
-    const targetDay = WORKOUT_DAYS.find((d) => d.dayNum === dayNum) || currentWorkout;
+    const targetDay = activeWorkoutDays.find((d) => d.dayNum === dayNum) || currentWorkout;
     setDayLogs((prev) => {
       const base = prev[dayNum] || getDefaultDayRunningLog(targetDay);
       return {
@@ -4802,7 +5890,7 @@ function App() {
   };
 
   const handleDayZoneChange = (dayNum, zoneId) => {
-    const targetDay = WORKOUT_DAYS.find((d) => d.dayNum === dayNum) || currentWorkout;
+    const targetDay = activeWorkoutDays.find((d) => d.dayNum === dayNum) || currentWorkout;
     const zoneKmh = runningZonesKmh[zoneId] || runningZonesKmh.Z3 || 12.6;
     const paceStr = kmhToPaceStr(zoneKmh);
     setDayLogs((prev) => {
@@ -4820,7 +5908,7 @@ function App() {
   };
 
   const handleDaySpeedKmhChange = (dayNum, kmhVal) => {
-    const targetDay = WORKOUT_DAYS.find((d) => d.dayNum === dayNum) || currentWorkout;
+    const targetDay = activeWorkoutDays.find((d) => d.dayNum === dayNum) || currentWorkout;
     const numKmh = Math.max(3.5, Math.min(25, Math.round((parseFloat(kmhVal) || 10.0) * 10) / 10));
     const paceStr = kmhToPaceStr(numKmh);
     setDayLogs((prev) => {
@@ -4837,7 +5925,7 @@ function App() {
   };
 
   const handleDayPaceChange = (dayNum, paceStr) => {
-    const targetDay = WORKOUT_DAYS.find((d) => d.dayNum === dayNum) || currentWorkout;
+    const targetDay = activeWorkoutDays.find((d) => d.dayNum === dayNum) || currentWorkout;
     setDayLogs((prev) => {
       const base = prev[dayNum] || getDefaultDayRunningLog(targetDay);
       const next = { ...base, usedPace: paceStr };
@@ -4853,7 +5941,7 @@ function App() {
   };
 
   const handleConfirmAndSaveDay = (dayNum) => {
-    const targetDay = WORKOUT_DAYS.find((d) => d.dayNum === dayNum) || currentWorkout;
+    const targetDay = activeWorkoutDays.find((d) => d.dayNum === dayNum) || currentWorkout;
     const defaults = getDefaultDayRunningLog(targetDay);
     const stamp = new Date().toISOString();
     setDayLogs((prev) => {
@@ -4888,9 +5976,9 @@ function App() {
 
   // Estatísticas globais, controle de carga (sRPE), velocidade real e Auditoria de Pareto 80/20 (US1)
   const stats = useMemo(() => {
-    const totalDays = WORKOUT_DAYS.length;
-    const doneCount = Object.values(completedDays).filter(Boolean).length;
-    const progressPct = Math.round((doneCount / totalDays) * 100);
+    const totalDays = activeWorkoutDays.length;
+    const doneCount = activeWorkoutDays.filter((d) => Boolean(completedDays[d.dayNum])).length;
+    const progressPct = Math.round((doneCount / Math.max(1, totalDays)) * 100);
 
     let plannedLoadUnits = 0;
     let loggedLoadUnits = 0;
@@ -4906,14 +5994,14 @@ function App() {
     let confirmedSpeedSessions = 0;
     let confirmedRPESum = 0;
 
-    WORKOUT_DAYS.forEach((day) => {
+    activeWorkoutDays.forEach((day) => {
       const plannedRPE = day.loadIndex === 0 ? 0 : day.loadIndex + 9; // Aproximação Borg 6-20
       const pLoad = day.durationMin * plannedRPE;
       plannedLoadUnits += pLoad;
       const dayPlannedKm = getDayPlannedRunDistanceKm(day);
       plannedDistanceKm += dayPlannedKm;
 
-      const dir = PARETO_DAY_DIRECTIVES[day.dayNum];
+      const dir = PARETO_DAY_DIRECTIVES[day.templateDayNum || (((day.dayNum - 1) % 26) + 1)];
       const isStrengthBucket = dir?.bucket8020 === 'SUPPORT_20_STRENGTH' || day.category === 'STRENGTH';
       const isAerobicBucket = dir?.bucket8020 === 'PRIMARY_80_AEROBIC' || (!isStrengthBucket && day.category !== 'REST');
 
@@ -4990,7 +6078,7 @@ function App() {
       avgConfirmedPaceStr,
       avgConfirmedRPE
     };
-  }, [completedDays, dayLogs, runningZonesKmh, goalPace]);
+  }, [activeWorkoutDays, completedDays, dayLogs, runningZonesKmh, goalPace]);
 
   // Diagnóstico do Piso de Força (Strength Floor vs. Cargas Oficiais da Divisão - US2)
   const strengthFloorDiagnostics = useMemo(() => {
@@ -5169,7 +6257,7 @@ function App() {
     let cumAerobic = 0;
     let rollingFatigue = 12; // Fadiga residual inicial
 
-    const evolutionSeries = WORKOUT_DAYS.map((day) => {
+    const evolutionSeries = activeWorkoutDays.map((day) => {
       const plannedRPE = day.loadIndex === 0 ? 6 : day.loadIndex + 9;
       const plannedSRPE = day.loadIndex === 0 ? 0 : day.durationMin * plannedRPE;
       const log = dayLogs[day.dayNum];
@@ -5564,7 +6652,22 @@ function App() {
       }
     ];
 
-    const sortedPareto = [...rawParetoCandidates]
+    const paretoTargetDay = activeWorkoutDays.find((d) => d.dayNum === paretoDayNum) || currentWorkout;
+    const paretoIsRestDay = paretoScope === 'WORKOUT_DAY' && paretoTargetDay && paretoTargetDay.category === 'REST';
+    const daySpecificCandidates = paretoScope === 'WORKOUT_DAY'
+      ? getDailyWorkoutParetoCandidates(paretoTargetDay?.templateDayNum || paretoDayNum, {
+          division: currentDivision,
+          runningZonesKmh,
+          oneRMs,
+          customPcts,
+          goalPace,
+          activeFractionation,
+          roxzoneTargetSec,
+          currentLog: dayLogs[paretoDayNum] || {}
+        })
+      : rawParetoCandidates;
+
+    const sortedPareto = [...daySpecificCandidates]
       .map((item) => ({
         ...item,
         value: paretoMetric === 'FATIGUE' ? item.fatigueScore : item.timeLossSec
@@ -5603,12 +6706,17 @@ function App() {
       weakestCapability,
       strongestCapability,
       paretoItems,
+      paretoTargetDay,
+      paretoIsRestDay,
       vital80Exercises,
       totalParetoValue,
       avgReadiness,
       currentDayPoint
     };
   }, [
+    activeWorkoutDays,
+    currentWorkout,
+    currentDivision,
     goalPace,
     runningZonesKmh,
     analyticsScope,
@@ -5621,10 +6729,13 @@ function App() {
     stats.avgConfirmedSpeedKmh,
     oneRMs,
     athleteWeight,
+    roxzoneTargetSec,
     roxzoneSim,
     fractionationProfile,
     activeFractionation,
     paretoMetric,
+    paretoScope,
+    paretoDayNum,
     selectedDayNum
   ]);
 
@@ -5682,7 +6793,8 @@ function App() {
       oneRMs,
       customPcts,
       dailyNutrition,
-      roxzoneTargetSec
+      roxzoneTargetSec,
+      totalDays: activeTotalDays
     });
   };
 
@@ -5757,7 +6869,7 @@ function App() {
     const lines = [
       `🏋️‍♂️ *HYROX PERIODIZAÇÃO • TREINO DO DIA (9:16)*`,
       `👤 *Aluno/Atleta:* ${activeAthleteRecord?.name || 'Atleta Principal'} (${currentDivision?.name} • ${athleteWeight}kg)`,
-      `📅 *Dia ${currentWorkout.dayNum}/26 (${currentWorkout.date} - ${currentWorkout.weekday}):* ${currentWorkout.type}`,
+      `📅 *Dia ${currentWorkout.dayNum}/${activeTotalDays} (${currentWorkout.date} - ${currentWorkout.weekday}):* ${currentWorkout.type}`,
       `🏃 *Zona Prescrita:* ${zKey} (${zSpd} km/h • ${zPace}/km) | *GRP Z3:* ${goalPace}/km (${runningZonesKmh.Z3} km/h)`,
       `⚡ *Foco Pareto 80/20:* ${currentParetoDirective.vital20Focus}`,
       ``,
@@ -5909,7 +7021,7 @@ function App() {
                     HYROX <span className="text-yellow-400">Periodização</span>
                   </h1>
                   <span className="hidden sm:inline-block text-xs px-2 py-0.5 bg-slate-800 text-slate-300 rounded-full border border-slate-700">
-                    10 Nov → 05 Dez
+                    {headerDateRange} ({activeTotalDays}d)
                   </span>
                 </div>
                 <p className="text-xs text-slate-400">
@@ -6068,7 +7180,7 @@ function App() {
             { id: 'DATABASE', label: `Banco de Dados & Comparar (${athletesDatabase.length})`, icon: Database },
             { id: 'LOAD', label: 'Analytics & Gráficos (7)', icon: BarChart3 },
             { id: 'STRENGTH_RM', label: 'Meus 1RMs (Força)', icon: Dumbbell },
-            { id: 'CALENDAR', label: 'Calendário 26 Dias', icon: Calendar },
+            { id: 'CALENDAR', label: `Calendário (${activeTotalDays}d)`, icon: Calendar },
             { id: 'STRATEGY', label: 'Cargas & Tática 05/12', icon: Compass },
             { id: 'NUTRITION', label: 'Nutrição & Hidratação', icon: Utensils }
           ].map((tab) => {
@@ -6102,7 +7214,7 @@ function App() {
           >
             <div className="flex items-center justify-between gap-2">
               <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Progresso 26 Dias
+                Progresso do Ciclo ({activeTotalDays}d)
               </span>
               <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-yellow-400/15 text-yellow-400 border border-yellow-400/30">
                 M{currentMicrocycle.id} ({currentMicrocycle.volumeRel}%)
@@ -6110,7 +7222,7 @@ function App() {
             </div>
             <div className="my-1.5 flex items-baseline justify-between gap-2">
               <strong className="text-lg sm:text-2xl font-mono font-black text-white">
-                {stats.doneCount}<span className="text-xs sm:text-sm text-slate-400 font-normal">/26</span>
+                {stats.doneCount}<span className="text-xs sm:text-sm text-slate-400 font-normal">/{activeTotalDays}</span>
               </strong>
               <span className="text-xs font-mono font-bold text-yellow-400">{stats.progressPct}%</span>
             </div>
@@ -6205,14 +7317,14 @@ function App() {
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3 shadow-lg">
               <div className="flex items-center justify-between mb-2 px-1">
                 <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                  Linha Temporal de 26 Dias (Clique para navegar)
+                  Linha Temporal de {activeTotalDays} Dias (Clique para navegar)
                 </span>
                 <span className="text-xs text-slate-400">
-                  Progresso Geral: <strong className="text-yellow-400">{stats.doneCount}/26 treinos</strong>
+                  Progresso Geral: <strong className="text-yellow-400">{stats.doneCount}/{activeTotalDays} treinos</strong>
                 </span>
               </div>
               <div className="flex items-center gap-1.5 overflow-x-auto pb-2 pt-1">
-                {WORKOUT_DAYS.map((d) => {
+                {activeWorkoutDays.map((d) => {
                   const isSelected = d.dayNum === selectedDayNum;
                   const isDone = !!completedDays[d.dayNum];
                   const isRace = d.category === 'RACE_DAY';
@@ -6279,7 +7391,7 @@ function App() {
                     <div>
                       <div className="flex flex-wrap items-center gap-2 mb-2">
                         <span className="text-xs font-extrabold uppercase px-2.5 py-1 rounded-lg bg-slate-800 text-slate-300">
-                          Dia {currentWorkout.dayNum} de 26 • {currentWorkout.date} ({currentWorkout.weekday})
+                          Dia {currentWorkout.dayNum} de {activeTotalDays} • {currentWorkout.date} ({currentWorkout.weekday})
                         </span>
                         <span className={`text-xs font-bold px-2.5 py-1 rounded-lg border ${getCategoryBadge(currentWorkout.category).bg}`}>
                           {getCategoryBadge(currentWorkout.category).label}
@@ -6328,8 +7440,8 @@ function App() {
                         )}
                       </button>
                       <button
-                        onClick={() => setSelectedDayNum((prev) => Math.min(26, prev + 1))}
-                        disabled={selectedDayNum === 26}
+                        onClick={() => setSelectedDayNum((prev) => Math.min(activeTotalDays, prev + 1))}
+                        disabled={selectedDayNum >= activeTotalDays}
                         className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 border border-slate-700"
                         title="Próximo Dia"
                       >
@@ -7217,8 +8329,201 @@ function App() {
         ========================================== */}
         {activeTab === 'CALENDAR' && (
           <div className="space-y-8">
-            {MICROCYCLES.map((mc) => {
-              const mcDays = WORKOUT_DAYS.filter((d) => d.microcycle === mc.id);
+            {/* PAINEL DE ORQUESTRAÇÃO & PERIODIZAÇÃO DINÂMICA + AUDITORIA MATEMÁTICA (FEATURE 013) */}
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xl space-y-5">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-800 pb-4">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2 mb-1">
+                    <span className="text-[11px] font-black uppercase px-2.5 py-0.5 rounded bg-yellow-400 text-slate-950">
+                      Orquestrador de Periodização Dinâmica
+                    </span>
+                    <span className={`text-[11px] font-mono font-bold px-2.5 py-0.5 rounded border ${
+                      periodAudit.isValid
+                        ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                        : 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                    }`}>
+                      {periodAudit.isValid
+                        ? `✓ Auditoria Matemática Exata (Δ Dias: ${periodAudit.daysDelta} • Δ sRPE: ${periodAudit.sRpeDelta})`
+                        : '⚠ Rebalanceamento Necessário'}
+                    </span>
+                  </div>
+                  <h2 className="text-lg sm:text-xl font-black text-white uppercase">
+                    Planejamento Bidirecional (7 a 365 Dias) • Divisão Proporcional em 4 Fases
+                  </h2>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Defina a janela por <strong>Datas</strong> ou por <strong>Semanas/Dias</strong>. O motor redistribui Base (30%), Sobrecarga (30%), Específico (25%) e Polimento/Tapering (15%) com soma matemática 100% fechada.
+                  </p>
+                </div>
+
+                {/* Presets Rápidos */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[
+                    { label: 'Canônico 26d', days: 26, preset: 'HYROX_26D', start: '2026-11-10' },
+                    { label: '2 Sem (14d)', days: 14, preset: 'CUSTOM' },
+                    { label: '4 Sem (28d)', days: 28, preset: 'CUSTOM' },
+                    { label: '8 Sem (56d)', days: 56, preset: 'CUSTOM' },
+                    { label: '12 Sem (84d)', days: 84, preset: 'CUSTOM' },
+                    { label: '24 Sem (168d)', days: 168, preset: 'CUSTOM' }
+                  ].map((p) => {
+                    const isActive = periodConfig.totalDays === p.days && (!p.preset || periodConfig.preset === p.preset);
+                    return (
+                      <button
+                        key={p.label}
+                        type="button"
+                        onClick={() => handleApplyPeriodConfig({
+                          ...periodConfig,
+                          startDateIso: p.start || periodConfig.startDateIso,
+                          totalDays: p.days,
+                          preset: p.preset,
+                          endDateIso: computeEndDateIso(p.start || periodConfig.startDateIso, p.days)
+                        })}
+                        className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-all ${
+                          isActive
+                            ? 'bg-yellow-400 text-slate-950 border-yellow-300 shadow'
+                            : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-yellow-400/50'
+                        }`}
+                      >
+                        {p.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Entradas Bidirecionais: Início + Fim <-> Duração em Dias / Semanas */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 bg-slate-950 p-4 rounded-xl border border-slate-800 text-xs">
+                <div>
+                  <label className="text-[11px] font-bold uppercase text-slate-400 block mb-1">Data de Início</label>
+                  <input
+                    type="date"
+                    value={periodConfig.startDateIso}
+                    onChange={(e) => {
+                      const nextStart = e.target.value;
+                      if (!parseIsoDateUtc(nextStart)) return;
+                      handleApplyPeriodConfig({
+                        ...periodConfig,
+                        preset: 'CUSTOM',
+                        startDateIso: nextStart,
+                        endDateIso: computeEndDateIso(nextStart, periodConfig.totalDays)
+                      });
+                    }}
+                    className="w-full bg-slate-900 text-white font-mono font-bold rounded-lg px-3 py-2 border border-slate-700 focus:border-yellow-400 outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold uppercase text-slate-400 block mb-1">Data Final (Prova / Alvo)</label>
+                  <input
+                    type="date"
+                    value={periodConfig.endDateIso}
+                    onChange={(e) => {
+                      const nextEnd = e.target.value;
+                      const calcDays = calculateInclusiveDays(periodConfig.startDateIso, nextEnd);
+                      if (calcDays === null || calcDays < 7 || calcDays > 365) {
+                        setSaveConfirmBanner('A janela entre Início e Data Final deve ficar entre 7 e 365 dias.');
+                        setTimeout(() => setSaveConfirmBanner(''), 4000);
+                        return;
+                      }
+                      handleApplyPeriodConfig({
+                        ...periodConfig,
+                        preset: calcDays === 26 && periodConfig.startDateIso === '2026-11-10' ? 'HYROX_26D' : 'CUSTOM',
+                        endDateIso: nextEnd,
+                        totalDays: calcDays
+                      });
+                    }}
+                    className="w-full bg-slate-900 text-cyan-300 font-mono font-bold rounded-lg px-3 py-2 border border-slate-700 focus:border-cyan-400 outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold uppercase text-slate-400 block mb-1">Duração Total (7–365 dias)</label>
+                  <input
+                    type="number"
+                    min="7"
+                    max="365"
+                    value={periodConfig.totalDays}
+                    onChange={(e) => {
+                      const val = parseInt(e.target.value, 10);
+                      if (!Number.isFinite(val)) return;
+                      const clamped = Math.max(7, Math.min(365, val));
+                      handleApplyPeriodConfig({
+                        ...periodConfig,
+                        preset: clamped === 26 && periodConfig.startDateIso === '2026-11-10' ? 'HYROX_26D' : 'CUSTOM',
+                        totalDays: clamped,
+                        endDateIso: computeEndDateIso(periodConfig.startDateIso, clamped)
+                      });
+                    }}
+                    className="w-full bg-slate-900 text-yellow-400 font-mono font-black rounded-lg px-3 py-2 border border-slate-700 focus:border-yellow-400 outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold uppercase text-slate-400 block mb-1">Semanas Equivalentes</label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      min="1"
+                      max="52"
+                      value={Math.max(1, Math.round(periodConfig.totalDays / 7))}
+                      onChange={(e) => {
+                        const wks = Math.max(1, Math.min(52, parseInt(e.target.value, 10) || 1));
+                        const nextDays = Math.max(7, Math.min(365, wks * 7));
+                        handleApplyPeriodConfig({
+                          ...periodConfig,
+                          preset: 'CUSTOM',
+                          totalDays: nextDays,
+                          endDateIso: computeEndDateIso(periodConfig.startDateIso, nextDays)
+                        });
+                      }}
+                      className="w-20 bg-slate-900 text-emerald-400 font-mono font-black rounded-lg px-3 py-2 border border-slate-700 focus:border-emerald-400 outline-none"
+                    />
+                    <span className="text-slate-400 font-mono text-[11px]">
+                      ({(periodConfig.totalDays / 7).toFixed(1)} sem)
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Barra Visual Proporcional + Card de Auditoria Matemática Bottom-Up */}
+              <div className="space-y-3">
+                <div className="flex h-4 w-full rounded-full overflow-hidden border border-slate-700 bg-slate-950">
+                  {activeMicrocycles.map((mc) => {
+                    const widthPct = (mc.dayCount / Math.max(1, activeTotalDays)) * 100;
+                    return (
+                      <div
+                        key={mc.id}
+                        style={{ width: `${widthPct}%` }}
+                        className={`bg-gradient-to-r ${mc.color} h-full flex items-center justify-center text-[10px] font-black text-white px-1 truncate`}
+                        title={`${mc.shortLabel}: ${mc.dayCount} dias (${Math.round(widthPct)}%)`}
+                      >
+                        {widthPct >= 14 ? `${mc.dayCount}d` : ''}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs">
+                  {activeMicrocycles.map((mc) => (
+                    <div key={mc.id} className="bg-slate-950 border border-slate-800 rounded-xl p-3">
+                      <span className="text-[11px] font-black uppercase text-yellow-400 block">{mc.shortLabel}</span>
+                      <strong className="text-white font-mono text-sm block mt-0.5">{mc.dayCount} dias ({mc.dates.split('(')[0].trim()})</strong>
+                      <span className="text-[11px] text-slate-400 font-mono block mt-1">
+                        {mc.plannedDistanceKm} km • {mc.plannedSRPE} UA • {mc.activeSessions}T/{mc.restSessions}D
+                      </span>
+                    </div>
+                  ))}
+                  <div className="bg-emerald-950/30 border border-emerald-500/40 rounded-xl p-3 col-span-2 lg:col-span-1">
+                    <span className="text-[11px] font-black uppercase text-emerald-400 block">Consistência Total</span>
+                    <strong className="text-white font-mono text-sm block mt-0.5">
+                      {periodAudit.totalDays}d • {periodAudit.totalDistanceKm} km
+                    </strong>
+                    <span className="text-[11px] text-emerald-300 font-mono block mt-1">
+                      {periodAudit.totalSRPE} UA • Taper -{periodAudit.volumeDropTaperingPct}%
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {activeMicrocycles.map((mc) => {
+              const mcDays = activeWorkoutDays.filter((d) => d.microcycle === mc.id);
               return (
                 <div key={mc.id} className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
                   <div className={`bg-gradient-to-r ${mc.color} p-4 sm:p-5 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3`}>
@@ -7320,14 +8625,14 @@ function App() {
                       Motor de Dados Fidedignos &amp; Sincronizados
                     </span>
                     <span className="text-[11px] font-mono font-bold px-2.5 py-0.5 rounded bg-slate-950 text-cyan-300 border border-slate-800">
-                      {stats.doneCount}/26 Treinos Confirmados • {stats.confirmedDistanceKm} km • Média {stats.avgConfirmedSpeedKmh} km/h
+                      {stats.doneCount}/{activeTotalDays} Treinos Confirmados • {stats.confirmedDistanceKm} km • Média {stats.avgConfirmedSpeedKmh} km/h
                     </span>
                   </div>
                   <h3 className="text-sm sm:text-base font-black text-white uppercase">
                     Fonte dos 7 Gráficos: Sincronização Total (Treinos Salvos + Zonas Z1–Z5 + 1RMs)
                   </h3>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    Escolha se os gráficos devem exibir <strong>estritamente os treinos já salvos/confirmados</strong> ou a projeção combinada com o plano de 26 dias.
+                    Escolha se os gráficos devem exibir <strong>estritamente os treinos já salvos/confirmados</strong> ou a projeção combinada com o plano de {activeTotalDays} dias.
                   </p>
                 </div>
 
@@ -7350,7 +8655,7 @@ function App() {
                         : 'text-slate-400 hover:text-white'
                     }`}
                   >
-                    Confirmados + Planejado (26 Dias)
+                    Confirmados + Planejado ({activeTotalDays}d)
                   </button>
                 </div>
               </div>
@@ -7433,7 +8738,7 @@ function App() {
                       {analyticsData.vital80Exercises.length} de {analyticsData.paretoItems.length} itens = 80% do desgaste
                     </span>
                     <span className="text-[11px] font-bold px-2.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">
-                      {paretoScope === 'WORKOUT_DAY' ? `Dia ${paretoDayNum} de 26` : 'Simulado Completo'}
+                      {paretoScope === 'WORKOUT_DAY' ? `Dia ${paretoDayNum} de ${activeTotalDays}` : 'Simulado Completo'}
                     </span>
                   </div>
                   <h3 className="text-base sm:text-xl font-black text-white uppercase tracking-tight">
@@ -7487,7 +8792,7 @@ function App() {
                         onChange={(e) => setParetoDayNum(Number(e.target.value))}
                         className="bg-slate-900 text-white font-bold text-xs rounded-lg px-2 py-1 border border-slate-700 focus:outline-none focus:border-yellow-400 max-w-[200px] sm:max-w-[240px]"
                       >
-                        {WORKOUT_DAYS.map((d) => (
+                        {activeWorkoutDays.map((d) => (
                           <option key={d.dayNum} value={d.dayNum}>
                             Dia {d.dayNum} ({d.date}) - {d.type.slice(0, 22)}
                           </option>
@@ -7564,9 +8869,9 @@ function App() {
                     >
                       Ver Pareto do Simulado Oficial Completo →
                     </button>
-                    {paretoDayNum < 26 && (
+                    {paretoDayNum < activeTotalDays && (
                       <button
-                        onClick={() => setParetoDayNum((prev) => Math.min(26, prev + 1))}
+                        onClick={() => setParetoDayNum((prev) => Math.min(activeTotalDays, prev + 1))}
                         className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs border border-slate-700 transition-all"
                       >
                         Analisar Próximo Treino Ativo (Dia {paretoDayNum + 1}) →
@@ -7749,7 +9054,7 @@ function App() {
                     </div>
                     <span className="font-mono text-slate-400">
                       {paretoScope === 'WORKOUT_DAY'
-                        ? `Treino Dia ${paretoDayNum}/26 • ${analyticsData.paretoTargetDay?.type || ''}`
+                        ? `Treino Dia ${paretoDayNum}/${activeTotalDays} • ${analyticsData.paretoTargetDay?.type || ''}`
                         : `Perfil: ${currentDivision.name} • GRP ${goalPace}/km • Roxzone ${roxzoneSim.secPerPassage}s`}
                     </span>
                   </div>
@@ -7951,7 +9256,7 @@ function App() {
                                   }
                                   strokeWidth="1.8"
                                 />
-                                {(i % 4 === 0 || i === 25) && (
+                                {(i % Math.max(1, Math.ceil(pts.length / 8)) === 0 || i === pts.length - 1) && (
                                   <text x={cx} y={padT + plotH + 16} textAnchor="middle" fill="#94a3b8" fontSize="9" fontFamily="monospace">
                                     D{p.dayNum}
                                   </text>
@@ -8824,7 +10129,7 @@ function App() {
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-6">
                 <div>
                   <h3 className="text-base sm:text-lg font-black text-white uppercase">
-                    Curva de Stress Fisiológico Diário (10/11 a 05/12)
+                    Curva de Stress Fisiológico Diário ({headerDateRange})
                   </h3>
                   <p className="text-xs text-slate-400">
                     Visualize a sobrecarga progressiva nos Microciclos 1-2 e o Tapering científico (-55% volume) até ao Simulado.
@@ -8838,7 +10143,7 @@ function App() {
               </div>
 
               <div className="h-52 flex items-end gap-1.5 sm:gap-2 pt-6 pb-2 px-1 overflow-x-auto border-b border-slate-800">
-                {WORKOUT_DAYS.map((d) => {
+                {activeWorkoutDays.map((d) => {
                   const heightPct = d.loadIndex === 0 ? 6 : d.loadIndex * 10;
                   const barColor =
                     d.category === 'RACE_DAY'
@@ -9181,7 +10486,7 @@ function App() {
                 <div>
                   <h3 className="text-lg font-black text-white uppercase flex items-center gap-2">
                     <Utensils className="w-5 h-5 text-emerald-400" />
-                    Calculadora de Periodização Nutricional (26 Dias)
+                    Calculadora de Periodização Nutricional ({activeTotalDays} Dias)
                   </h3>
                   <p className="text-xs text-slate-400 mt-0.5">
                     Alimente-se com a precisão energética de um corredor de fundo e recupere com o aporte proteico de um atleta de força.
@@ -9504,7 +10809,7 @@ function App() {
                             : 'bg-amber-500/20 text-amber-300 border-amber-500/40'
                         }`}
                       >
-                        {newAthleteStartClean ? 'Ficha Limpa (0/26 dias)' : 'Clonar Cargas Atuais'}
+                        {newAthleteStartClean ? `Ficha Limpa (0/${activeTotalDays} dias)` : 'Clonar Cargas Atuais'}
                       </button>
                     </div>
 
@@ -9643,7 +10948,7 @@ function App() {
                               <span className="text-yellow-400 block text-[11px]">{m.grpSpeedKmh} km/h</span>
                             </td>
                             <td className="py-3 px-2 font-mono">
-                              <span className="text-white font-bold">{m.doneCount}/26 dias ({m.progressPct}%)</span>
+                              <span className="text-white font-bold">{m.doneCount}/{m.totalDays || activeTotalDays} dias ({m.progressPct}%)</span>
                               <span className="text-slate-400 block text-[11px]">{m.confirmedDistanceKm} km • {m.loggedLoadUnits} UA</span>
                             </td>
                             <td className="py-3 px-2 font-mono">
@@ -9992,6 +11297,182 @@ function App() {
                   </div>
                 </div>
               </div>
+
+              {/* SECÇÃO 4: PAINEL DE CONTROLE DE ACESSO DO ADMINISTRADOR (APROVAÇÃO DE LOGIN • WHATSAPP (11) 94715-2652 & E-MAIL) */}
+              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xl space-y-5">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-800 pb-4">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2 mb-1">
+                      <span className="text-[11px] font-black uppercase px-2.5 py-0.5 rounded bg-emerald-400 text-slate-950">
+                        Segurança &amp; Governança de Login
+                      </span>
+                      <span className="text-[11px] font-mono font-bold px-2.5 py-0.5 rounded bg-slate-950 text-cyan-300 border border-slate-800">
+                        WhatsApp/SMS Alvo: (11) 94715-2652
+                      </span>
+                    </div>
+                    <h3 className="text-lg font-black text-white uppercase flex items-center gap-2">
+                      <ShieldCheck className="w-5 h-5 text-emerald-400" />
+                      Painel de Aprovação de Acesso do Administrador
+                    </h3>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      Configure o E-mail e o WhatsApp/SMS <strong>(11) 94715-2652</strong> para aprovar ou negar tentativas de entrada com 1 clique.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={fetchAdminApprovalAudit}
+                      disabled={adminPanelStatus === 'LOADING'}
+                      className="px-3.5 py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/40 font-bold text-xs flex items-center gap-1.5 transition-all"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${adminPanelStatus === 'LOADING' ? 'animate-spin' : ''}`} />
+                      Sincronizar Solicitações &amp; Auditoria
+                    </button>
+                  </div>
+                </div>
+
+                {adminPanelMsg && (
+                  <div className="bg-slate-950 border border-cyan-500/40 rounded-xl p-3 text-xs text-cyan-200 font-semibold">
+                    {adminPanelMsg}
+                  </div>
+                )}
+
+                {/* Configuração de Canais de Notificação */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 bg-slate-950 p-4 rounded-xl border border-slate-800 text-xs">
+                  <div>
+                    <label className="text-[11px] font-bold uppercase text-slate-400 block mb-1">E-mail do Administrador</label>
+                    <input
+                      type="email"
+                      value={adminAccessConfig.adminEmail}
+                      onChange={(e) => setAdminAccessConfig((p) => ({ ...p, adminEmail: e.target.value }))}
+                      className="w-full bg-slate-900 text-white font-semibold rounded-lg px-3 py-2 border border-slate-700 focus:border-emerald-400 outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold uppercase text-slate-400 block mb-1">WhatsApp / SMS (E.164)</label>
+                    <input
+                      type="text"
+                      value={adminAccessConfig.adminPhoneE164}
+                      onChange={(e) => setAdminAccessConfig((p) => ({ ...p, adminPhoneE164: e.target.value }))}
+                      className="w-full bg-slate-900 text-emerald-300 font-mono font-bold rounded-lg px-3 py-2 border border-slate-700 focus:border-emerald-400 outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold uppercase text-slate-400 block mb-1">Janela Sessão Confiável (Dias)</label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="number"
+                        min="0"
+                        max="30"
+                        value={adminAccessConfig.defaultTrustDays}
+                        onChange={(e) => setAdminAccessConfig((p) => ({ ...p, defaultTrustDays: parseInt(e.target.value, 10) || 0 }))}
+                        className="w-20 bg-slate-900 text-yellow-400 font-mono font-black rounded-lg px-3 py-2 border border-slate-700 focus:border-yellow-400 outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleSaveAdminApprovalConfig}
+                        className="flex-1 py-2 px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs transition-all"
+                      >
+                        Salvar Canais
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Lista de Solicitações Recentes & Decisão In-App */}
+                {adminAuditLogs.length > 0 ? (
+                  <div className="overflow-x-auto bg-slate-950 border border-slate-800 rounded-xl">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="border-b border-slate-800 text-[10px] uppercase text-slate-400">
+                          <th className="py-2.5 px-3">Código</th>
+                          <th className="py-2.5 px-3">Atleta / E-mail</th>
+                          <th className="py-2.5 px-3">Dispositivo &amp; Horário</th>
+                          <th className="py-2.5 px-3">Estado</th>
+                          <th className="py-2.5 px-3 text-right">Ações do Administrador</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-800/70">
+                        {adminAuditLogs.map((reqItem) => (
+                          <tr key={reqItem.requestId} className="hover:bg-slate-900/50">
+                            <td className="py-2.5 px-3 font-mono font-black text-yellow-400">{reqItem.shortCode}</td>
+                            <td className="py-2.5 px-3">
+                              <span className="font-bold text-white block">{reqItem.displayName}</span>
+                              <span className="text-[11px] text-slate-400">{reqItem.email}</span>
+                            </td>
+                            <td className="py-2.5 px-3 text-[11px] text-slate-300">
+                              <span className="block">{reqItem.deviceSummary}</span>
+                              <span className="font-mono text-slate-500">{reqItem.createdAtBr || reqItem.createdAt}</span>
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full border ${
+                                reqItem.status === 'APPROVED'
+                                  ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                                  : reqItem.status === 'PENDING_APPROVAL'
+                                  ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                                  : 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                              }`}>
+                                {reqItem.status}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3 text-right">
+                              {reqItem.status === 'PENDING_APPROVAL' ? (
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleAdminDecideRequest(reqItem.requestId, 'APPROVE')}
+                                    className="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-[11px]"
+                                  >
+                                    Aprovar
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleAdminDecideRequest(reqItem.requestId, 'DENY')}
+                                    className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-300 border border-rose-500/40 font-bold text-[11px]"
+                                  >
+                                    Negar
+                                  </button>
+                                </div>
+                              ) : (
+                                <span className="text-[11px] text-slate-500 font-mono">Encerrado</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p className="text-xs text-slate-400 bg-slate-950 border border-slate-800 rounded-xl p-3.5">
+                    Clique em <strong>Sincronizar Solicitações &amp; Auditoria</strong> para visualizar pedidos de login pendentes, histórico de decisões e dispositivos confiáveis ativos (<code>{adminTrustedSessions.length}</code> dispositivo(s)).
+                  </p>
+                )}
+
+                {adminTrustedSessions.length > 0 && (
+                  <div className="bg-slate-950 border border-slate-800 rounded-xl p-3.5 space-y-2">
+                    <span className="text-xs font-black uppercase text-slate-300 block">Sessões Confiáveis Ativas ({adminTrustedSessions.length})</span>
+                    <div className="space-y-1.5">
+                      {adminTrustedSessions.map((ts) => (
+                        <div key={ts.sessionId} className="flex items-center justify-between gap-2 text-xs bg-slate-900 px-3 py-2 rounded-lg border border-slate-800">
+                          <div>
+                            <strong className="text-white">{ts.email}</strong>
+                            <span className="text-slate-400 ml-2">({ts.deviceSummary})</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleAdminRevokeTrustedSession(ts.sessionId)}
+                            className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-300 border border-rose-500/40 font-bold text-[11px] flex items-center gap-1"
+                          >
+                            <Ban className="w-3 h-3" />
+                            Revogar
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           );
         })()}
@@ -10014,7 +11495,7 @@ function App() {
             { id: 'DATABASE', label: 'Alunos/DB', icon: Database },
             { id: 'LOAD', label: 'Analytics', icon: BarChart3 },
             { id: 'STRENGTH_RM', label: '1RMs', icon: Dumbbell },
-            { id: 'CALENDAR', label: '26 Dias', icon: Calendar },
+            { id: 'CALENDAR', label: `${activeTotalDays} Dias`, icon: Calendar },
             { id: 'STRATEGY', label: 'Tática', icon: Compass },
             { id: 'NUTRITION', label: 'Nutrição', icon: Utensils }
           ].map((tab) => {
@@ -10055,7 +11536,7 @@ function App() {
                     Sincronização Web ↔ Mobile &amp; App PWA
                   </h3>
                   <p className="text-xs text-slate-400">
-                    Mantenha os seus 1RMs, táticas Pareto 80/20 e diário de 26 dias iguais no PC e no Celular.
+                    Mantenha os seus 1RMs, táticas Pareto 80/20 e diário de {activeTotalDays} dias iguais no PC e no Celular.
                   </p>
                 </div>
               </div>
@@ -10207,7 +11688,7 @@ function App() {
                 </div>
                 <div>
                   <h3 className="text-base sm:text-lg font-black text-white uppercase">
-                    Ficha &amp; Poster 9:16 em PDF • Treino do Dia {currentWorkout.dayNum}/26
+                    Ficha &amp; Poster 9:16 em PDF • Treino do Dia {currentWorkout.dayNum}/{activeTotalDays}
                   </h3>
                   <p className="text-xs text-slate-400">
                     Formato vertical <strong>9:16 (1080×1920 HD / 540×960pt PDF)</strong> pronto para enviar no WhatsApp ou abrir no celular do aluno <strong>{activeAthleteRecord?.name}</strong>.
@@ -10256,7 +11737,7 @@ function App() {
                   </span>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
                     <div>
-                      <label className="text-[11px] text-slate-400 font-bold block mb-1">Dia do Ciclo (1 a 26):</label>
+                      <label className="text-[11px] text-slate-400 font-bold block mb-1">Dia do Ciclo (1 a {activeTotalDays}):</label>
                       <select
                         value={selectedDayNum}
                         onChange={(e) => {
@@ -10266,15 +11747,16 @@ function App() {
                             try {
                               const c = renderWorkoutPoster9x16ToCanvas({
                                 athleteName: activeAthleteRecord?.name || 'Atleta Principal',
-                                athleteRole: activeAthleteRecord?.roleOrCategory || 'Ciclo 26 Dias',
+                                athleteRole: activeAthleteRecord?.roleOrCategory || `Ciclo ${activeTotalDays} Dias`,
                                 divisionName: currentDivision?.name || 'Men Open',
                                 division: currentDivision,
                                 athleteWeight,
                                 goalPace,
                                 runningZonesKmh,
-                                workout: WORKOUT_DAYS.find((d) => d.dayNum === nextD) || currentWorkout,
-                                microcycle: MICROCYCLES.find((m) => (WORKOUT_DAYS.find((d) => d.dayNum === nextD) || currentWorkout).microcycle === m.id) || currentMicrocycle,
-                                prescribedZoneKey: getDayPrescribedZoneKey(WORKOUT_DAYS.find((d) => d.dayNum === nextD) || currentWorkout),
+                                workout: activeWorkoutDays.find((d) => d.dayNum === nextD) || currentWorkout,
+                                microcycle: activeMicrocycles.find((m) => (activeWorkoutDays.find((d) => d.dayNum === nextD) || currentWorkout).microcycle === m.id) || currentMicrocycle,
+                                prescribedZoneKey: getDayPrescribedZoneKey(activeWorkoutDays.find((d) => d.dayNum === nextD) || currentWorkout),
+                                totalDays: activeTotalDays,
                                 currentLog: dayLogs[nextD] || {},
                                 isCompleted: Boolean(completedDays[nextD]),
                                 paretoDirective: {
@@ -10291,7 +11773,7 @@ function App() {
                         }}
                         className="w-full bg-slate-900 text-white font-bold rounded-lg px-2.5 py-2 border border-slate-700"
                       >
-                        {WORKOUT_DAYS.map((d) => (
+                        {activeWorkoutDays.map((d) => (
                           <option key={d.dayNum} value={d.dayNum}>
                             Dia {d.dayNum} ({d.date}) - {d.type.slice(0, 28)}
                           </option>
@@ -10325,7 +11807,8 @@ function App() {
                                 oneRMs: targetRec?.oneRMs || oneRMs,
                                 customPcts: targetRec?.customPcts || customPcts,
                                 dailyNutrition,
-                                roxzoneTargetSec: targetRec?.roxzoneTargetSec || roxzoneTargetSec
+                                roxzoneTargetSec: targetRec?.roxzoneTargetSec || roxzoneTargetSec,
+                                totalDays: activeTotalDays
                               });
                               setPdfPosterDataUrl(c.toDataURL('image/png'));
                             } catch (_err) {}
@@ -10360,7 +11843,7 @@ function App() {
                     className="w-full py-3 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs sm:text-sm uppercase tracking-wide flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 transition-all"
                   >
                     <Share2 className="w-4 h-4" />
-                    Enviar / Comcompartilhamentor PDF 9:16 (WhatsApp / Celular)
+                    Enviar / Compartilhar PDF 9:16 (WhatsApp / Celular)
                   </button>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
@@ -10422,7 +11905,7 @@ class HyroxErrorBoundary extends React.Component {
               </div>
             </div>
             <p className="text-xs text-slate-300 leading-relaxed">
-              Detetámos um estado local antigo no navegador ({this.state.errorMessage}). Clique abaixo para limpar o cache local e iniciar imediatamente.
+              Detectamos um estado local antigo no navegador ({this.state.errorMessage}). Clique abaixo para limpar o cache local e iniciar imediatamente.
             </p>
             <button
               onClick={() => {
@@ -10470,6 +11953,6 @@ if (
     window.location.hostname === '127.0.0.1')
 ) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js?v=6').catch(() => {});
+    navigator.serviceWorker.register('/sw.js?v=7').catch(() => {});
   });
 }

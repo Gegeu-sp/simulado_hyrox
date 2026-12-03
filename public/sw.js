@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hyrox-periodizacao-pwa-v6';
+const CACHE_NAME = 'hyrox-periodizacao-pwa-v7';
 const CORE_ASSETS = [
   '/',
   '/index.html',
@@ -32,13 +32,13 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
 
-  // CRÍTICO: Nunca intercetar pedidos cross-origin (CDNs como Tailwind, Cloudflare, Unpkg ou Firestore REST API)
+  // CRÍTICO: Nunca interceptar pedidos cross-origin (CDNs, Firebase Auth ou Firestore REST API)
   if (url.origin !== self.location.origin) return;
 
-  // Ignorar o próprio ficheiro do Service Worker
-  if (url.pathname === '/sw.js') return;
+  // Nunca interceptar ou cachear rotas de API backend ou o próprio Service Worker
+  if (url.pathname.startsWith('/api/') || url.pathname === '/sw.js') return;
 
-  // Estratégia Network-First (sempre busca a versão mais recente online, com fallback offline para o ginásio)
+  // Estratégia Network-First (sempre busca a versão mais recente online, com fallback offline para a academia)
   event.respondWith(
     fetch(event.request, { cache: 'no-store' })
       .then((networkResponse) => {

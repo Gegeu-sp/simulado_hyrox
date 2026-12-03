@@ -60,3 +60,4 @@ Como responsável pelo projeto, quero garantir que todas as ações interativas 
 - **SC-002**: `firestore.rules` valida e aceita integralmente o payload gerado por `buildAthleteSyncSnapshot()`.
 - **SC-003**: Distância confirmada, carga (`UA`), dias concluídos (`X/26`) e velocidade média são idênticos entre os KPIs do cabeçalho, a tabela do Banco de Dados e a aba Analytics.
 - **SC-004**: Bateria automatizada de testes das 7 abas × 26 dias × 4 divisões + testes de manipulação do Banco de Dados passa 100% sem erros no console.
+

@@ -86,3 +86,4 @@ Como utilizador, quero alternar entre os 26 dias diretamente dentro do painel do
 
 - Para dias de descanso absoluto (Dias 6, 13, 20), onde não há exercícios de sobrecarga, o gráfico apresenta um cartão de supercompensação e recuperação ativa do SNC, com opção de visualizar o Pareto do próximo treino ou a visão do Simulado Completo.
 - Quando o usuário muda o dia no seletor do cabeçalho ou na aba *Treino do Dia*, o Gráfico de Pareto na aba Analytics sincroniza automaticamente com o mesmo dia selecionado, preservando a coerência visual em toda a aplicação.
+

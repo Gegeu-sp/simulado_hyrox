@@ -11,3 +11,4 @@ Corrigir as falhas identificadas na seção **Registros Guardados no Banco de Da
 4. Corrigir vazamento de `customPcts` ao alternar entre alunos em `handleSelectActiveAthlete`.
 5. Unificar a regra de sessão confirmada entre `stats` (cabeçalho) e `computeRecordSummaryMetrics` (tabela do banco e comparador) e remover bônus artificiais de pontuação quando o perfil tem `0/26` dias confirmados.
 6. Executar auditoria completa de todos os handlers, botões, abas, PDF 9:16 e gráficos, compilar e publicar no Firebase Hosting e GitHub.
+

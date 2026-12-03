@@ -7,3 +7,4 @@
 5. Use o seletor de dias integrado para navegar entre qualquer um dos 26 dias (ex.: Dia 1 - Força, Dia 3 - Compromised 5 Rounds, Dia 8 - Pernas & Trenó, Dia 26 - Simulado Oficial).
 6. Alterne entre **"Fadiga / Esforço"** e **"Tempo Gasto"** para analisar diferentes dimensões de desgaste.
 7. Alterne para **"Simulado Oficial Completo"** se desejar a visão macro das 8 estações da prova de competição.
+

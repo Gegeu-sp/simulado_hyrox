@@ -1,0 +1,17 @@
+{
+  "name": "hyrox-periodizacao-functions",
+  "description": "Cloud Functions v2 para Fluxo de Aprovação de Login e Notificações Multi-Canal (E-mail e SMS/WhatsApp)",
+  "version": "1.0.0",
+  "main": "src/index.js",
+  "engines": {
+    "node": "20"
+  },
+  "scripts": {
+    "serve": "firebase emulators:start --only functions",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.1",
+    "firebase-functions": "^6.2.0"
+  }
+}

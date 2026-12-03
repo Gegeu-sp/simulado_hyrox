@@ -41,3 +41,4 @@ Tempo real (quando disponível em `dayLogs[dayNum]`) ou tempo planejado em segun
    - `cumulativePct = sum(prev shares) + sharePct`
    - O último item recebe ajuste fino de arredondamento para garantir que `cumulativePct === 100.0`.
    - `isVital80 = (cumulativePct - sharePct) < 80.0`. Itens até ultrapassarem 80% são marcados como vitais.
+

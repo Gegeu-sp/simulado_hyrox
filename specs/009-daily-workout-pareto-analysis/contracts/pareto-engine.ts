@@ -46,3 +46,4 @@ export type GetDailyParetoCandidatesFn = (
   dayNum: number,
   ctx: WorkoutContext
 ) => ParetoCandidate[];
+

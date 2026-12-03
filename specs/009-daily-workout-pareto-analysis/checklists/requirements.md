@@ -25,3 +25,4 @@
 - [x] All functional requirements have clear acceptance criteria
 - [x] User scenarios cover primary workflows (daily selection, metrics switching, competition overview)
 - [x] Ready for implementation and deployment
+

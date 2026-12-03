@@ -1,0 +1,266 @@
+openapi: 3.1.0
+info:
+  title: HYROX Periodização - Login Approval & Access Control API
+  version: 1.0.0
+  description: >
+    API Serverless (Firebase Cloud Functions v2) para retenção preventiva de login
+    ("Pendente de Aprovação"), disparo multi-canal (E-mail e SMS/WhatsApp +5511947152652)
+    com tokens de uso único e liberação/bloqueio automático em tempo real.
+servers:
+  - url: https://hyrox-simulado-26d.web.app
+    description: Produção (Firebase Hosting -> Cloud Functions v2)
+
+paths:
+  /api/auth-approval/request:
+    post:
+      summary: Verifica sessão confiável/admin ou cria solicitação PENDENTE e notifica o Administrador
+      security:
+        - firebaseBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [deviceSummary]
+              properties:
+                deviceSummary:
+                  type: string
+                  maxLength: 80
+                  example: "Chrome • Windows 11"
+                trustedDeviceToken:
+                  type: string
+                  nullable: true
+                forceResend:
+                  type: boolean
+                  default: false
+      responses:
+        '200':
+          description: Aprovado imediatamente (Administrador ou Sessão Confiável válida) ou solicitação pendente criada
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [mode, approved]
+                    properties:
+                      mode:
+                        type: string
+                        enum: [ADMIN_BYPASS, TRUSTED_SESSION]
+                      approved:
+                        type: boolean
+                        const: true
+                  - type: object
+                    required: [mode, requestId, shortCode, status, expiresAt]
+                    properties:
+                      mode:
+                        type: string
+                        const: PENDING_APPROVAL
+                      requestId:
+                        type: string
+                      shortCode:
+                        type: string
+                        example: "HX-4829"
+                      status:
+                        type: string
+                        const: PENDENTE
+                      expiresAt:
+                        type: string
+                        format: date-time
+                      resendAvailableAt:
+                        type: string
+                        format: date-time
+                      channelsDispatched:
+                        type: array
+                        items:
+                          type: string
+                          enum: [email, whatsapp, sms]
+        '429':
+          description: Aguarde o cooldown de 60 segundos antes de reenviar solicitação
+
+  /api/auth-approval/status/{requestId}:
+    get:
+      summary: Consulta o estado atual da solicitação para atualização automática da tela do usuário
+      security:
+        - firebaseBearer: []
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Estado atual da solicitação
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [requestId, status, expiresAt]
+                properties:
+                  requestId:
+                    type: string
+                  shortCode:
+                    type: string
+                  status:
+                    type: string
+                    enum: [PENDENTE, APROVADO, NEGADO, EXPIRADO, CANCELADO]
+                  expiresAt:
+                    type: string
+                    format: date-time
+                  decidedAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+                  trustedDeviceToken:
+                    type: string
+                    nullable: true
+                    description: Emitido uma única vez quando o Administrador aprova com confiança de dispositivo
+                  trustedExpiresAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+
+  /api/auth-approval/cancel/{requestId}:
+    post:
+      summary: Cancela a solicitação pendente pelo usuário solicitante e invalida os tokens ativos
+      security:
+        - firebaseBearer: []
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Solicitação cancelada com sucesso
+
+  /api/auth-approval/decide:
+    get:
+      summary: Exibe página leve de confirmação (NÃO consome o token em GET, protegendo contra link-preview bots)
+      parameters:
+        - name: token
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: action
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [APPROVE, DENY]
+      responses:
+        '200':
+          description: Página HTML responsiva para confirmar Aprovar ou Negar (inclui seleção de Sessão Confiável)
+    post:
+      summary: Executa a decisão administrativa atomicamente e invalida ambos os tokens de uso único
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, action]
+              properties:
+                token:
+                  type: string
+                action:
+                  type: string
+                  enum: [APPROVE, DENY]
+                trustDays:
+                  type: integer
+                  minimum: 0
+                  maximum: 30
+                  default: 7
+      responses:
+        '200':
+          description: Decisão aplicada e registrada
+        '409':
+          description: Token já utilizado ou solicitação já finalizada (imutável)
+        '410':
+          description: Solicitação expirada (prazo de 15 minutos excedido)
+        '403':
+          description: Token inválido ou adulterado
+
+  /api/auth-approval/webhook/message:
+    post:
+      summary: Receptor assinado de comandos rápidos via SMS/WhatsApp do Administrador (+5511947152652)
+      description: Processa mensagens "APROVAR <codigo>" ou "NEGAR <codigo>" apenas quando validadas por assinatura do provedor e remetente oficial do Administrador.
+      responses:
+        '200':
+          description: Confirmação em texto da ação executada
+
+  /api/auth-approval/admin/audit:
+    get:
+      summary: Lista o histórico auditável de solicitações e sessões confiáveis (somente Administrador)
+      security:
+        - firebaseBearer: []
+      responses:
+        '200':
+          description: Histórico de solicitações, canais notificados, sessões confiáveis e configuração atual
+        '403':
+          description: Acesso restrito ao Administrador
+
+  /api/auth-approval/admin/config:
+    put:
+      summary: Atualiza e-mail cadastrado, telefone (+5511947152652), canais ativos e prazos do Administrador
+      security:
+        - firebaseBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                adminEmail:
+                  type: string
+                  format: email
+                adminPhoneE164:
+                  type: string
+                  example: "+5511947152652"
+                enableEmail:
+                  type: boolean
+                enableWhatsapp:
+                  type: boolean
+                enableSmsFallback:
+                  type: boolean
+                requestTtlMinutes:
+                  type: integer
+                  minimum: 5
+                  maximum: 60
+                defaultTrustDays:
+                  type: integer
+                  minimum: 0
+                  maximum: 30
+      responses:
+        '200':
+          description: Configuração salva
+
+  /api/auth-approval/admin/revoke-session:
+    post:
+      summary: Revoga imediatamente uma Sessão Confiável ativa (somente Administrador)
+      security:
+        - firebaseBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sessionId]
+              properties:
+                sessionId:
+                  type: string
+      responses:
+        '200':
+          description: Sessão confiável revogada imediatamente
+
+components:
+  securitySchemes:
+    firebaseBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: Firebase ID Token (JWT)

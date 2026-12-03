@@ -12,12 +12,12 @@ rules_version = '2';
 //   - schemaVersion: int (required, fixed at 1) - Schema version of the sync snapshot
 //   - syncCode: string (required, immutable, matches document ID, 3..40 chars) - Athlete sync code
 //   - updatedAt: string (required, max 40 chars, ISO 8601 timestamp) - Last modification timestamp
-//   - selectedDayNum: int (required, 1..26) - Active microcycle day
+//   - selectedDayNum: int (required, 1..365) - Active periodization day
 //   - divisionKey: string (required, enum: WOMEN_OPEN, MEN_OPEN, WOMEN_PRO, MEN_PRO) - Athlete division
 //   - athleteWeight: int|float (required, 35..200) - Athlete body weight in kg
 //   - goalPace: string (required, 4..8 chars, MM:SS format) - Target running pace per km
-//   - completedDays: map (required, max 30 keys) - Map of completed day flags ('1'..'26')
-//   - dayLogs: map (required, max 30 keys) - Map of daily RPE, duration, morningHR, and notes
+//   - completedDays: map (required, max 370 keys) - Map of completed day flags ('1'..'365')
+//   - dayLogs: map (required, max 370 keys) - Map of daily RPE, duration, morningHR, and notes
 //   - oneRMs: map (required, max 15 keys) - Map of 1RM values for compound lifts
 //   - customPcts: map (required, max 20 keys) - Map of custom intensity percentages
 //   - roxzoneTargetSec: int (required, 12..60) - Target seconds per Roxzone transition
@@ -27,6 +27,29 @@ rules_version = '2';
 //   - analyticsScope: string (optional, enum: CONFIRMED_ONLY, ALL_WITH_PLANNED) - Analytics inclusion scope
 //   - activeAthleteId: string (optional, 1..80 chars) - Currently active athlete profile ID
 //   - athletesDatabase: list (optional, max 50 items) - Multi-athlete profile snapshots list
+//   - periodConfig: map (optional, max 12 keys) - Dynamic periodization configuration (startDate, endDate, totalDays, inputMode, preset, phaseWeights, updatedAt)
+//
+// Collection: login_approval_requests (Admin SDK writes only)
+// Document ID: {requestId} (UUID v4)
+// Fields:
+//   - requestId, shortCode, uid, email, displayName, requestedAt, requestedAtBrasilia,
+//     expiresAt, deviceSummary, ipHash, status, channelsNotified, decision, trustedSessionId
+//
+// Collection: login_approval_tokens (Admin SDK access only; client reads/writes denied)
+// Document ID: {tokenHash} (SHA-256 hex digest)
+// Fields:
+//   - tokenHash, requestId, action, expiresAt, consumedAt, invalidatedAt
+//
+// Collection: trusted_sessions (Admin SDK writes only)
+// Document ID: {sessionId}
+// Fields:
+//   - sessionId, uid, deviceTokenHash, deviceSummary, createdAt, expiresAt, revokedAt, grantedByRequestId
+//
+// Collection: admin_access_config (Admin SDK writes only)
+// Document ID: default
+// Fields:
+//   - adminUid, adminEmail, adminPhoneE164, enableEmail, enableWhatsapp, enableSmsFallback,
+//     requestTtlMinutes, resendCooldownSeconds, defaultTrustDays
 //
 // ===============================================================
 
@@ -56,6 +79,12 @@ service cloud.firestore {
         (request.resource.data[field] is string &&
          request.resource.data[field].size() >= minLen &&
          request.resource.data[field].size() <= maxLen);
+    }
+
+    function isAdmin() {
+      return request.auth != null &&
+        exists(/databases/$(database)/documents/admin_access_config/default) &&
+        get(/databases/$(database)/documents/admin_access_config/default).data.adminUid == request.auth.uid;
     }
 
     // ===============================================================
@@ -97,7 +126,8 @@ service cloud.firestore {
           'fractionationProfile',
           'activeAthleteId',
           'athletesDatabase',
-          'deviceLabel'
+          'deviceLabel',
+          'periodConfig'
         ]) &&
         data.schemaVersion == 1 &&
         data.syncCode is string &&
@@ -107,7 +137,7 @@ service cloud.firestore {
         data.updatedAt.size() <= 40 &&
         data.selectedDayNum is int &&
         data.selectedDayNum >= 1 &&
-        data.selectedDayNum <= 26 &&
+        data.selectedDayNum <= 365 &&
         data.divisionKey in ['WOMEN_OPEN', 'MEN_OPEN', 'WOMEN_PRO', 'MEN_PRO'] &&
         (data.athleteWeight is int || data.athleteWeight is float) &&
         data.athleteWeight >= 35 &&
@@ -116,9 +146,9 @@ service cloud.firestore {
         data.goalPace.size() >= 4 &&
         data.goalPace.size() <= 8 &&
         data.completedDays is map &&
-        data.completedDays.size() <= 30 &&
+        data.completedDays.size() <= 370 &&
         data.dayLogs is map &&
-        data.dayLogs.size() <= 30 &&
+        data.dayLogs.size() <= 370 &&
         data.oneRMs is map &&
         data.oneRMs.size() <= 15 &&
         data.customPcts is map &&
@@ -131,7 +161,8 @@ service cloud.firestore {
         (!('runningZonesKmh' in data) || (data.runningZonesKmh is map && data.runningZonesKmh.size() <= 8)) &&
         (!('analyticsScope' in data) || data.analyticsScope in ['CONFIRMED_ONLY', 'ALL_WITH_PLANNED']) &&
         isValidOptionalString('activeAthleteId', 1, 80) &&
-        (!('athletesDatabase' in data) || (data.athletesDatabase is list && data.athletesDatabase.size() <= 50));
+        (!('athletesDatabase' in data) || (data.athletesDatabase is list && data.athletesDatabase.size() <= 50)) &&
+        (!('periodConfig' in data) || (data.periodConfig is map && data.periodConfig.size() <= 12));
     }
 
     // ===============================================================
@@ -148,6 +179,30 @@ service cloud.firestore {
       allow update: if isValidAthleteSyncSnapshot(request.resource.data, syncCode) &&
         request.resource.data.syncCode == resource.data.syncCode;
       allow delete: if false;
+    }
+
+    match /login_approval_requests/{requestId} {
+      // Requester may get their own request; admin may get or list all requests
+      allow get: if request.auth != null && (request.auth.uid == resource.data.uid || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    match /login_approval_tokens/{tokenHash} {
+      // Exclusively managed by Cloud Functions Admin SDK
+      allow read, write: if false;
+    }
+
+    match /trusted_sessions/{sessionId} {
+      // Requester may read their own trusted sessions; admin may read all; Admin SDK writes only
+      allow read: if request.auth != null && (request.auth.uid == resource.data.uid || isAdmin());
+      allow write: if false;
+    }
+
+    match /admin_access_config/{docId} {
+      // Admin-only configuration read; Admin SDK writes only
+      allow read: if isAdmin();
+      allow write: if false;
     }
 
     // Default deny for all other paths

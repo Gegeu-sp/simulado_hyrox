@@ -1,20 +1,11 @@
 <!--
 Sync Impact Report:
-- Version change: [CONSTITUTION_VERSION] (unratified template) → 1.0.0
+- Version change: 1.0.0 → 1.1.0 (MINOR — Emenda Feature 013: Periodização Dinâmica Configurável e Controle de Acesso)
 - Modified principles:
-  - [PRINCIPLE_1_NAME] → I. Fidelidade Científica e Regulamentar HYROX (INVIOLÁVEL)
-  - [PRINCIPLE_2_NAME] → II. Prescrição Dinâmica e Individualizada
-  - [PRINCIPLE_3_NAME] → III. Arquitetura Offline-First e Persistência Local Imediata
-  - [PRINCIPLE_4_NAME] → IV. Monitorização de Carga Interna (sRPE) e Prontidão Fisiológica
-  - [PRINCIPLE_5_NAME] → V. Interface Tática de Alta Legibilidade e Usabilidade em Treino
-- Added sections:
-  - Parâmetros Técnicos e Domínio Fisiológico
-  - Fluxo de Desenvolvimento e Portões de Qualidade
+  - I. Fidelidade Científica e Regulamentar HYROX → Generalizado para ciclos configuráveis (7 a 365 dias) mantendo o ciclo de 26 dias (HYROX_26D) e a cadência Endurance-Led, Strength-Protected como padrão canônico.
+  - III. Arquitetura Offline-First e Persistência Local Imediata → Preservada operação autônoma pós-autenticação; logins novos não confiáveis exigem aprovação online do Administrador (Sessão Confiável de 7 dias preserva uso offline na academia).
+- Added sections: None
 - Removed sections: None
-- Templates requiring updates:
-  - ✅ .specify/templates/plan-template.md (compatible with Constitution Check gates)
-  - ✅ .specify/templates/spec-template.md (compatible with functional/testable requirements)
-  - ✅ .specify/templates/tasks-template.md (compatible with phase structure)
 - Follow-up TODOs: None
 -->
 
@@ -24,12 +15,13 @@ Sync Impact Report:
 
 ### I. Fidelidade Científica e Regulamentar HYROX (INVIOLÁVEL)
 Toda prescrição de treino, matriz de cargas e diretriz tática DEVE refletir estritamente o modelo
-*Endurance-Led, Strength-Protected* (6 sessões/semana ao longo de 26 dias e 4 microciclos) e as
-regras oficiais da temporada HYROX Singles 2026/27. As cargas regulamentares (*Race Weights* — RW)
-para `WOMEN_OPEN`, `MEN_OPEN`, `WOMEN_PRO` e `MEN_PRO`, bem como a ondulação de volume/intensidade
-(incluindo o corte de 55% de volume no Microciclo 4 de *Tapering* e a polarização *Hard/Easy* em
-torno da corrida comprometida de quinta-feira), NÃO DEVEM ser alteradas de forma arbitrária sem
-justificativa fisiológica documentada.
+*Endurance-Led, Strength-Protected* (6 sessões/semana, cadência 6:1 ao longo do ciclo canônico de
+26 dias — `HYROX_26D` — ou de ciclos configuráveis entre 7 e 365 dias divididos proporcionalmente
+em 4 fases) e as regras oficiais da temporada HYROX Singles 2026/27. As cargas regulamentares
+(*Race Weights* — RW) para `WOMEN_OPEN`, `MEN_OPEN`, `WOMEN_PRO` e `MEN_PRO`, bem como a ondulação
+de volume/intensidade (incluindo o corte de 45% a 55% de volume na Fase 4 de *Tapering* e a
+polarização *Hard/Easy*), NÃO DEVEM ser alteradas de forma arbitrária sem justificativa fisiológica
+documentada e validação matemática exata (`0%` de divergência entre sessões, fases e ciclo).
 
 ### II. Prescrição Dinâmica e Individualizada
 Nenhum valor prescritivo dependente do perfil do atleta DEVE ser estático quando puder ser derivado
@@ -45,12 +37,14 @@ matematicamente. O sistema DEVE calcular em tempo real:
   `CARB_LOAD`, `RACE_DAY`).
 
 ### III. Arquitetura Offline-First e Persistência Local Imediata
-A aplicação DEVE funcionar de forma 100% autónoma no cliente (*client-side*), sem dependência de
-servidores externos ou conectividade de rede durante o uso no ginásio ou pista. Todas as mutações
-de estado do atleta — dia selecionado, divisão competitiva, peso corporal, `GRP`, tabela de `1RMs`,
-percentagens customizadas, conclusão de dias e diário de carga — DEVEM ser sincronizadas
-imediatamente no `localStorage` sob o prefixo padronizado `hyrox_*` e hidratadas de forma segura
-com valores padrão (*fallbacks*) resilientes a falhas de leitura.
+Após autenticação aprovada (ou em **Sessão Confiável** válida), a aplicação DEVE funcionar de forma
+autónoma no cliente (*client-side*), sem dependência contínua de conectividade de rede durante o uso
+na academia ou pista. Para logins novos em dispositivos não confiáveis, aplica-se obrigatoriamente a
+retenção preventiva online (*Pendente de Aprovação* pelo Administrador) por segurança dos dados dos
+atletas. Todas as mutações de estado do atleta — dia selecionado, configuração de período
+(`hyrox_period_config`), divisão competitiva, peso corporal, `GRP`, tabela de `1RMs`, percentagens
+customizadas, conclusão de dias e diário de carga — DEVEM ser sincronizadas imediatamente no
+`localStorage` sob o prefixo padronizado `hyrox_*` e hidratadas com *fallbacks* resilientes.
 
 ### IV. Monitorização de Carga Interna (sRPE) e Prontidão Fisiológica
 O controlo da carga de treino DEVE integrar métricas planeadas e realizadas. Cada um dos 26 dias
@@ -113,4 +107,4 @@ do projeto **HYROX 26-Day Tactical Periodization Tracker**.
   (`/speckit-specify`) e tarefas (`/speckit-tasks`) DEVEM validar a conformidade com os 5 Princípios
   Fundamentais antes da implementação.
 
-**Version**: 1.0.0 | **Ratified**: 2026-11-10 | **Last Amended**: 2026-11-10
+**Version**: 1.1.0 | **Ratified**: 2026-11-10 | **Last Amended**: 2026-12-03

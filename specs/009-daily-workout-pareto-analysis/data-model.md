@@ -43,3 +43,4 @@ interface DailyParetoState {
   efficiencyDirective: string;
 }
 ```
+
